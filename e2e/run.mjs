@@ -138,8 +138,8 @@ async function everyday() {
 }
 
 async function signInAndSync({ page }) {
-  await page.getByRole("button", { name: "Sign in with Google" }).click();
-  await page.getByText("mia@example.com").waitFor({ timeout: 60_000 });
+  await page.getByRole("button", { name: "Sign in with Google", exact: true }).click();
+  await page.getByText("mia@example.com", { exact: true }).waitFor({ timeout: 60_000 });
   await page.getByRole("button", { name: "Request access" }).click();
   await page.getByText("Waiting for approval").waitFor({ timeout: 60_000 });
   assert.equal(server.state.entries.size, 0, "nothing is sent before approval");
