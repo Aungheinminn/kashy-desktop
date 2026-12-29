@@ -8,6 +8,7 @@ Download the `.exe` and open it, on Windows 10 or 11. The installer isn't signed
 
 Kashy tells you when there is a new version, and installs it when you choose **Update now**.
 
-## New in 0.1.1
+## New in 0.1.2
 
-Fixes signing in with Google.
+- **Maximize and restore:** on smaller screens, the square button now visibly changes the window's size.
+- **Window position:** if you close the app maximized, restoring it next time no longer puts its top edge off the screen.
