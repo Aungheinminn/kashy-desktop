@@ -36,12 +36,13 @@ pub fn unprotect(sealed: &[u8]) -> Option<Vec<u8>> {
     }
 }
 
-/// Whether the connection is unmetered and the battery isn't low.
+/// Whether there is a connection that isn't metered and the battery isn't low.
 pub fn good_time_for_backup() -> bool {
+    // Windows doesn't know the cost of some connections. Those count as unmetered, or their PCs would never back up.
     let unmetered = NetworkInformation::GetInternetConnectionProfile()
         .and_then(|p| p.GetConnectionCost())
         .and_then(|c| c.NetworkCostType())
-        .is_ok_and(|cost| cost == NetworkCostType::Unrestricted);
+        .is_ok_and(|cost| cost != NetworkCostType::Fixed && cost != NetworkCostType::Variable);
     let mut power = SYSTEM_POWER_STATUS::default();
     // 255 is a PC that doesn't know, most often one without a battery.
     let charged = unsafe { GetSystemPowerStatus(&mut power) }.is_err() || power.ACLineStatus == 1 || power.BatteryLifePercent > LOW_BATTERY;
