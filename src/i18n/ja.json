@@ -191,7 +191,6 @@
   "sync_off": "同期はオフ",
   "sync_request": "利用を申請",
   "sync_request_failed": "申請を送信できませんでした。接続を確認してください。",
-  "sync_request_hint": "承認のため、Google アカウントの ID とメールアドレスを Kashy のサーバーに送ります",
   "sync_request_other_account": "ログイン中の Google アカウントを選んでください。",
   "sync_requested_hint": "承認待ちです。承認後にアプリを開くと有効になります。",
   "sync_section": "端末間の同期",

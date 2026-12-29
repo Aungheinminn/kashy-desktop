@@ -64,7 +64,7 @@ function AccountRows() {
     <>
       <Row lead={<span className="ic av" aria-hidden="true">{[...(a.name ?? a.email ?? "")][0]?.toUpperCase()}</span>} title={<span className="b">{a.name ?? a.email}</span>} sub={a.name && a.email}
         end={<button type="button" className="lk" onClick={() => openDialog(<Confirm title={t("sign_out_title")} message={t("sign_out_message")} action={t("sign_out")} onYes={() => void signOut()} />)}>{t("sign_out")}</button>} />
-      {a.canAsk && a.access === "none" && <Row title={title} sub={t("sync_request_hint")} end={<button type="button" className="lk" onClick={() => void throughGoogle(api.requestSync)}>{t("sync_request")}</button>} />}
+      {a.canAsk && a.access === "none" && <Row title={title} end={<button type="button" className="lk" onClick={() => void throughGoogle(api.requestSync)}>{t("sync_request")}</button>} />}
       {a.access === "requested" && <Row title={title} sub={t("sync_requested_hint")} />}
       {a.access === "blocked" && <Row title={title} sub={t("sync_blocked")} />}
       {a.access === "approved" && (

@@ -191,7 +191,6 @@
   "sync_off": "Sync is off",
   "sync_request": "Request access",
   "sync_request_failed": "Couldn't send the request. Check your connection.",
-  "sync_request_hint": "Sends your Google account ID and email to the Kashy server for approval",
   "sync_request_other_account": "Choose the Google account you're signed in with.",
   "sync_requested_hint": "Waiting for approval. Turns on when you open the app after that.",
   "sync_section": "Sync between devices",
