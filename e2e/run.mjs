@@ -124,7 +124,7 @@ async function everyday() {
   await page.keyboard.press("Escape");
   check("entries and their earlier amounts are still there after closing");
 
-  await page.getByRole("button", { name: "Settings" }).click();
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
   await page.getByRole("button", { name: "Dark" }).click();
   await until("the window turns dark", () => page.evaluate(() => document.documentElement.dataset.theme === "dark"));
   await page.getByRole("button", { name: "မြန်မာ" }).click();
@@ -152,7 +152,7 @@ async function signInAndSync({ page }) {
   assert.deepEqual([tea.amount, tea.amountHistory.length, tea.type], [1_300_000, 1, "OUT"]);
   server.change(tea, { uid: "from-the-phone", note: "Added on the phone", amount: 50_000, amountHistory: [] });
   await page.getByRole("button", { name: "Sync now" }).click();
-  await page.getByRole("button", { name: "Back" }).click();
+  await page.getByRole("button", { name: "Back", exact: true }).click();
   await page.locator(".day").getByText("Added on the phone").waitFor();
   assert.equal(await balance(page), "186,500 MMK");
   check("signing in, asking for access and syncing both ways");
@@ -161,7 +161,7 @@ async function signInAndSync({ page }) {
 /** Takes an update the way a person would, and finds everything still there in the new version. */
 async function takeUpdate({ page, exited, browser }) {
   if (!process.env.KASHY_NEXT_SETUP) return console.log("skip the update: this run has no newer version to install");
-  await page.getByRole("button", { name: "Settings" }).first().click();
+  await page.getByRole("button", { name: "Settings", exact: true }).first().click();
   await page.getByRole("button", { name: "Check for updates" }).click();
   await page.getByText("You have the latest version.").waitFor();
   updates.release("99.0.0");
@@ -178,7 +178,7 @@ async function takeUpdate({ page, exited, browser }) {
   // The installer opens the new version by itself, with the same data.
   const next = await connect(null);
   await next.page.locator(".day").getByText("Added on the phone").waitFor();
-  await next.page.getByRole("button", { name: "Settings" }).first().click();
+  await next.page.getByRole("button", { name: "Settings", exact: true }).first().click();
   await next.page.getByText("99.0.0").waitFor();
   await shot(next.page, "after-the-update");
   await next.page.getByRole("button", { name: "Close", exact: true }).click().catch(() => {});
