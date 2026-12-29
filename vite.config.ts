@@ -5,5 +5,6 @@ export default defineConfig({
   plugins: [react()],
   clearScreen: false,
   server: { port: 1420, strictPort: true },
-  build: { target: "chrome120" },
+  // Small fonts would otherwise be inlined as data: addresses, which the app's CSP blocks.
+  build: { target: "chrome120", assetsInlineLimit: 0 },
 });
