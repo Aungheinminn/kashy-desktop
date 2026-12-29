@@ -17,6 +17,13 @@ export interface Account {
 export type SignInResult = "ok" | "cancelled" | "googleFailed" | "serverFailed" | "otherAccount" | "notSetUp";
 export type SyncOutcome = "done" | "retry" | "failed" | "signedOut" | "off" | "stopped";
 export interface PageText { title: string; done: string; cancelled: string }
+export type DriveAccess = "ok" | "cancelled" | "failed" | "offline" | "otherAccount" | "signedOut";
+export type RestoreMode = "merge" | "replace";
+export type DriveReply =
+  | { kind: "backedUp"; upToDate: boolean; added: number; updated: number; sheetFailed: boolean }
+  | { kind: "restored"; added: number; updated: number }
+  | { kind: "replaced" | "noBackup" }
+  | { kind: "failed"; reason: "signedOut" | "access" | "offline" | "unreadable" | "other" };
 export interface ImportPreview { name: string; wallets: number; entries: number }
 
 export const api = {
@@ -43,6 +50,12 @@ export const api = {
   deleteAccount: () => invoke<boolean>("delete_account"),
   stopSync: () => invoke<void>("stop_sync"),
   sync: () => invoke<SyncOutcome>("sync"),
+  /** Asks in the browser when Google wants the person. */
+  driveAccess: (page: PageText) => invoke<DriveAccess>("drive_access", { page }),
+  /** Backs up, or restores in the given way. */
+  driveTask: (restore: RestoreMode | null) => invoke<DriveReply>("drive_task", { restore }),
+  /** One backup nobody asked for. It pauses instead of asking anything. */
+  driveAuto: () => invoke<"done" | "retry" | "paused" | "skipped">("drive_auto"),
   checkUpdate: () => invoke<{ version: string } | null>("check_update"),
   installUpdate: () => invoke<void>("install_update"),
 };

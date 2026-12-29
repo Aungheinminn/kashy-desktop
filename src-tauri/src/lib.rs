@@ -1,5 +1,6 @@
 mod account;
 mod commands;
+mod drive;
 mod security;
 mod update;
 
@@ -42,6 +43,7 @@ pub fn run() {
             app.manage(Data(Mutex::new(store)));
             app.manage(account::Online::new());
             app.manage(commands::PendingImport::default());
+            app.manage(drive::Backups::default());
             app.manage(update::Updates::default());
             Ok(())
         })
@@ -68,6 +70,9 @@ pub fn run() {
             account::delete_account,
             account::stop_sync,
             account::sync,
+            drive::drive_access,
+            drive::drive_task,
+            drive::drive_auto,
             update::check_update,
             update::install_update,
         ])

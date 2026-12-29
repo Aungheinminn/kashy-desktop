@@ -15,6 +15,16 @@ use crate::store::{DEFAULT_WALLET_UID, SYNCED_CHANGED_AT, SYNCED_SETTINGS, SYNCE
 const WALLET: &str = "wallet";
 const ENTRY: &str = "entry";
 
+/// What wallets and entries are kept the same with. What it last had is remembered in `synced` under these kinds, so
+/// an item missing here can be told from one that is new there.
+#[derive(Clone, Copy)]
+pub(crate) struct Side {
+    wallet: &'static str,
+    entry: &'static str,
+}
+const SERVER: Side = Side { wallet: WALLET, entry: ENTRY };
+pub(crate) const DRIVE: Side = Side { wallet: "drive-wallet", entry: "drive-entry" };
+
 /// The server takes up to 4 MB a request; staying near half leaves room for slow connections.
 const MAX_BATCH_BYTES: usize = 2_000_000;
 const MAX_BATCH_ITEMS: usize = 1000;
@@ -53,18 +63,18 @@ pub struct SyncInfo {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct RemoteWallet {
-    uid: String,
+pub(crate) struct RemoteWallet {
+    pub(crate) uid: String,
     name: String,
     emoji: String,
     currency: Currency,
-    changed_at: i64,
+    pub(crate) changed_at: i64,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct RemoteEntry {
-    uid: String,
+pub(crate) struct RemoteEntry {
+    pub(crate) uid: String,
     wallet_uid: String,
     #[serde(rename = "type")]
     kind: EntryType,
@@ -72,35 +82,35 @@ struct RemoteEntry {
     note: String,
     timestamp: i64,
     amount_history: Vec<AmountChange>,
-    changed_at: i64,
+    pub(crate) changed_at: i64,
     deleted_at: Option<i64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct Deleted {
-    kind: String,
-    uid: String,
-    deleted_at: i64,
+pub(crate) struct Deleted {
+    pub(crate) kind: String,
+    pub(crate) uid: String,
+    pub(crate) deleted_at: i64,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct RemoteSettings {
+pub(crate) struct RemoteSettings {
     values: Map<String, Value>,
     changed_at: i64,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-struct Items {
+pub(crate) struct Items {
     #[serde(default)]
-    wallets: Vec<RemoteWallet>,
+    pub(crate) wallets: Vec<RemoteWallet>,
     #[serde(default)]
-    entries: Vec<RemoteEntry>,
+    pub(crate) entries: Vec<RemoteEntry>,
     #[serde(default)]
-    deleted: Vec<Deleted>,
+    pub(crate) deleted: Vec<Deleted>,
     #[serde(default)]
-    settings: Option<RemoteSettings>,
+    pub(crate) settings: Option<RemoteSettings>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -225,14 +235,22 @@ impl Store {
         if meta.user_id.as_deref() == Some(user_id) {
             return Ok(meta);
         }
-        self.db.execute("DELETE FROM synced", [])?;
+        self.forget_side(SERVER)?;
         let meta = Meta { user_id: Some(user_id.into()), ..Default::default() };
         self.put_meta(&meta)?;
         Ok(meta)
     }
 
     pub(crate) fn forget_sync(&mut self) -> Result<()> {
-        Ok(self.db.execute_batch("DELETE FROM synced; DELETE FROM sync_meta;")?)
+        self.forget_side(SERVER)?;
+        self.db.execute("DELETE FROM sync_meta", [])?;
+        Ok(())
+    }
+
+    /// Starts over with `side`, as if it had nothing yet.
+    pub(crate) fn forget_side(&self, side: Side) -> Result<()> {
+        self.db.execute("DELETE FROM synced WHERE kind IN (?1, ?2)", [side.wallet, side.entry])?;
+        Ok(())
     }
 
     pub fn sync_info(&self) -> Result<SyncInfo> {
@@ -242,25 +260,32 @@ impl Store {
 
     /// Everything that differs from what the server last had.
     fn pending(&self, settings_at: i64) -> Result<Items> {
-        let (sent_wallets, sent_entries) = (synced(&self.db, WALLET)?, synced(&self.db, ENTRY)?);
+        let version = self.settings_version()?;
+        let settings = if version > settings_at { Some(RemoteSettings { values: self.synced_values()?, changed_at: version }) } else { None };
+        Ok(Items { settings, ..self.items(SERVER, false)? })
+    }
+
+    /// What differs from what `side` last had, or `all` there is. Either way with a deletion for each item deleted for
+    /// good that it still has.
+    pub(crate) fn items(&self, side: Side, all: bool) -> Result<Items> {
+        let (sent_wallets, sent_entries) = (synced(&self.db, side.wallet)?, synced(&self.db, side.entry)?);
         let (wallets, entries) = (wallets(&self.db)?, entries(&self.db)?);
         let uids: HashMap<i64, &str> = wallets.iter().map(|w| (w.id, w.uid.as_str())).collect();
         let here: HashSet<(&str, &str)> = wallets.iter().map(|w| (WALLET, w.uid.as_str())).chain(entries.iter().map(|e| (ENTRY, e.uid.as_str()))).collect();
-        // Only the version the server had goes, so a later edit from another device wins.
+        // Only the version it had goes, so a later edit from another device wins.
         let gone = |kind: &'static str, sent: &HashMap<String, i64>| -> Vec<Deleted> {
             sent.iter().filter(|(uid, _)| !here.contains(&(kind, uid.as_str()))).map(|(uid, at)| Deleted { kind: kind.into(), uid: uid.clone(), deleted_at: *at }).collect()
         };
-        let version = self.settings_version()?;
         Ok(Items {
             deleted: [gone(WALLET, &sent_wallets), gone(ENTRY, &sent_entries)].concat(),
             wallets: wallets
                 .iter()
-                .filter(|w| sent_wallets.get(&w.uid) != Some(&w.changed_at))
+                .filter(|w| all || sent_wallets.get(&w.uid) != Some(&w.changed_at))
                 .map(|w| RemoteWallet { uid: w.uid.clone(), name: without_nul(&w.name), emoji: without_nul(&w.emoji), currency: w.currency, changed_at: w.changed_at })
                 .collect(),
             entries: entries
                 .iter()
-                .filter(|e| sent_entries.get(&e.uid) != Some(&e.changed_at))
+                .filter(|e| all || sent_entries.get(&e.uid) != Some(&e.changed_at))
                 .map(|e| RemoteEntry {
                     uid: e.uid.clone(),
                     wallet_uid: uids[&e.wallet_id].into(),
@@ -273,7 +298,7 @@ impl Store {
                     deleted_at: e.deleted_at,
                 })
                 .collect(),
-            settings: if version > settings_at { Some(RemoteSettings { values: self.synced_values()?, changed_at: version }) } else { None },
+            settings: None,
         })
     }
 
@@ -284,31 +309,55 @@ impl Store {
         Ok(values)
     }
 
-    fn record_sent(&mut self, batch: &Items) -> Result<()> {
+    pub(crate) fn record_sent(&mut self, side: Side, batch: &Items) -> Result<()> {
         let tx = self.db.transaction()?;
         for w in &batch.wallets {
-            put_synced(&tx, WALLET, &w.uid, w.changed_at)?;
+            put_synced(&tx, side.wallet, &w.uid, w.changed_at)?;
         }
         for e in &batch.entries {
-            put_synced(&tx, ENTRY, &e.uid, e.changed_at)?;
+            put_synced(&tx, side.entry, &e.uid, e.changed_at)?;
         }
         for d in &batch.deleted {
-            drop_synced(&tx, &d.kind, &d.uid)?;
+            drop_synced(&tx, if d.kind == WALLET { side.wallet } else { side.entry }, &d.uid)?;
         }
         Ok(tx.commit()?)
     }
 
-    /// Merges what the server sent. Items deleted for good here are left out unless another device changed them since.
-    /// `sent` are the entries sent in this run.
-    fn apply(&mut self, items: Items, sent: &HashSet<String>) -> Result<()> {
+    /// Merges what `side` has. Items deleted for good here are left out unless another device changed them since.
+    /// `sent` are the entries sent just before this. Returns how many entries were added, and how many updated.
+    pub(crate) fn merge(&mut self, side: Side, items: Items, sent: &HashSet<String>) -> Result<(usize, usize)> {
         let now = self.now();
         let tx = self.db.transaction()?;
-        apply_wallets(&tx, items.wallets)?;
-        apply_entries(&tx, items.entries)?;
-        apply_deleted(&tx, &items.deleted, sent, now)?;
+        apply_wallets(&tx, side, items.wallets)?;
+        let counts = apply_entries(&tx, side, items.entries)?;
+        apply_deleted(&tx, side, &items.deleted, sent, now)?;
         keep_a_wallet(&tx, now)?;
         tx.commit()?;
-        if let Some(remote) = items.settings.filter(|s| s.changed_at > 0) {
+        Ok(counts)
+    }
+
+    /// Makes this PC hold exactly `items`. They count as changed now, so they also replace what other devices have
+    /// once they sync.
+    pub(crate) fn replace_with(&mut self, side: Side, items: Items) -> Result<()> {
+        let now = self.now();
+        let had: HashMap<String, i64> = wallets(&self.db)?.into_iter().map(|w| (w.uid, w.changed_at)).chain(entries(&self.db)?.into_iter().map(|e| (e.uid, e.changed_at))).collect();
+        let version = |uid: &str, stored: i64| now.max(stored + 1).max(had.get(uid).map_or(0, |at| at + 1));
+        self.forget_side(side)?;
+        let tx = self.db.transaction()?;
+        tx.execute("DELETE FROM wallets", [])?;
+        apply_wallets(&tx, side, items.wallets.iter().map(|w| RemoteWallet { changed_at: version(&w.uid, w.changed_at), ..w.clone() }).collect())?;
+        apply_entries(&tx, side, items.entries.iter().map(|e| RemoteEntry { changed_at: version(&e.uid, e.changed_at), ..e.clone() }).collect())?;
+        keep_a_wallet(&tx, now)?;
+        tx.commit()?;
+        // What the other side has are the versions from before.
+        self.record_sent(side, &Items { deleted: vec![], ..items })
+    }
+
+    /// Merges what the server sent, settings included.
+    fn apply(&mut self, mut items: Items, sent: &HashSet<String>) -> Result<()> {
+        let settings = items.settings.take();
+        self.merge(SERVER, items, sent)?;
+        if let Some(remote) = settings.filter(|s| s.changed_at > 0) {
             if remote.changed_at > self.settings_version()? {
                 let (known, unknown): (Map<_, _>, Map<_, _>) = remote.values.into_iter().partition(|(key, _)| SYNCED_SETTINGS.contains(&key.as_str()));
                 for (key, value) in &known {
@@ -322,8 +371,8 @@ impl Store {
     }
 }
 
-fn apply_wallets(db: &Connection, remote: Vec<RemoteWallet>) -> Result<()> {
-    let had = synced(db, WALLET)?;
+fn apply_wallets(db: &Connection, side: Side, remote: Vec<RemoteWallet>) -> Result<()> {
+    let had = synced(db, side.wallet)?;
     let here: HashMap<String, Wallet> = wallets(db)?.into_iter().map(|w| (w.uid.clone(), w)).collect();
     let mut taken = HashSet::new();
     for w in remote {
@@ -334,7 +383,7 @@ fn apply_wallets(db: &Connection, remote: Vec<RemoteWallet>) -> Result<()> {
         if mine.is_none_or(|m| w.changed_at > m.changed_at) {
             put_wallet(db, &Wallet { id: mine.map_or(0, |m| m.id), name: w.name, emoji: w.emoji, currency: w.currency, uid: w.uid.clone(), changed_at: w.changed_at })?;
         }
-        put_synced(db, WALLET, &w.uid, w.changed_at)?;
+        put_synced(db, side.wallet, &w.uid, w.changed_at)?;
         taken.insert(w.uid);
     }
     // The empty wallet a new install starts with would only clutter an account that has its own.
@@ -347,11 +396,12 @@ fn apply_wallets(db: &Connection, remote: Vec<RemoteWallet>) -> Result<()> {
     Ok(())
 }
 
-fn apply_entries(db: &Connection, remote: Vec<RemoteEntry>) -> Result<()> {
+fn apply_entries(db: &Connection, side: Side, remote: Vec<RemoteEntry>) -> Result<(usize, usize)> {
+    let (mut added, mut updated) = (0, 0);
     if remote.is_empty() {
-        return Ok(());
+        return Ok((0, 0));
     }
-    let had = synced(db, ENTRY)?;
+    let had = synced(db, side.entry)?;
     let here: HashMap<String, (i64, i64)> = entries(db)?.into_iter().map(|e| (e.uid, (e.id, e.changed_at))).collect();
     let ids: HashMap<String, i64> = wallets(db)?.into_iter().map(|w| (w.uid, w.id)).collect();
     for e in remote {
@@ -361,8 +411,9 @@ fn apply_entries(db: &Connection, remote: Vec<RemoteEntry>) -> Result<()> {
         if mine.is_none() && had.get(&e.uid) == Some(&e.changed_at) {
             continue;
         }
-        put_synced(db, ENTRY, &e.uid, e.changed_at)?;
+        put_synced(db, side.entry, &e.uid, e.changed_at)?;
         if mine.is_none_or(|(_, at)| e.changed_at > *at) {
+            *(if mine.is_none() { &mut added } else { &mut updated }) += 1;
             put_entry(
                 db,
                 &Entry {
@@ -380,19 +431,19 @@ fn apply_entries(db: &Connection, remote: Vec<RemoteEntry>) -> Result<()> {
             )?;
         }
     }
-    Ok(())
+    Ok((added, updated))
 }
 
-fn apply_deleted(db: &Connection, deleted: &[Deleted], sent: &HashSet<String>, now: i64) -> Result<()> {
+fn apply_deleted(db: &Connection, side: Side, deleted: &[Deleted], sent: &HashSet<String>, now: i64) -> Result<()> {
     if deleted.is_empty() {
         return Ok(());
     }
     for d in deleted.iter().filter(|d| d.kind == ENTRY) {
         db.execute("DELETE FROM entries WHERE uid = ?1 AND changedAt <= ?2", params![d.uid, d.deleted_at])?;
-        drop_synced(db, ENTRY, &d.uid)?;
+        drop_synced(db, side.entry, &d.uid)?;
     }
     let here: HashMap<String, Wallet> = wallets(db)?.into_iter().map(|w| (w.uid.clone(), w)).collect();
-    let had = synced(db, ENTRY)?;
+    let had = synced(db, side.entry)?;
     let left = entries(db)?;
     for d in deleted.iter().filter(|d| d.kind == WALLET) {
         if let Some(wallet) = here.get(&d.uid).filter(|w| w.changed_at <= d.deleted_at) {
@@ -404,7 +455,7 @@ fn apply_deleted(db: &Connection, deleted: &[Deleted], sent: &HashSet<String>, n
                 db.execute("DELETE FROM wallets WHERE id = ?1", [wallet.id])?;
             }
         }
-        drop_synced(db, WALLET, &d.uid)?;
+        drop_synced(db, side.wallet, &d.uid)?;
     }
     Ok(())
 }
@@ -432,7 +483,7 @@ impl<D: Db, S: Server> Run<'_, D, S> {
     /// Sends `batch` and merges everything the server has after the cursor, however many pages that takes.
     fn exchange(&mut self, batch: Items) -> Synced<()> {
         let mut reply = self.post(batch.clone())?;
-        self.db.run(|s| s.record_sent(&batch))?;
+        self.db.run(|s| s.record_sent(SERVER, &batch))?;
         self.sent.extend(batch.entries.into_iter().map(|e| e.uid));
         if let Some(settings) = batch.settings {
             self.settings_at = self.settings_at.max(settings.changed_at);
@@ -630,7 +681,7 @@ pub(crate) mod tests {
             self.clock.store(now, Ordering::SeqCst);
             self
         }
-        fn sync(&self) {
+        pub(crate) fn sync(&self) {
             sync(&self.db, &*self.server, "token", "me").unwrap();
         }
         pub(crate) fn with<T>(&self, f: impl FnOnce(&mut Store) -> Result<T>) -> T {
@@ -643,20 +694,20 @@ pub(crate) mod tests {
         fn wallet(&self, name: &str) -> i64 {
             self.with(|s| s.snapshot()).wallets.iter().find(|w| w.name == name).unwrap().id
         }
-        fn entry(&self, note: &str) -> Entry {
+        pub(crate) fn entry(&self, note: &str) -> Entry {
             self.with(|s| s.snapshot()).entries.into_iter().find(|e| e.note == note).unwrap()
         }
-        fn edit(&self, note: &str, amount: i64) {
+        pub(crate) fn edit(&self, note: &str, amount: i64) {
             let e = self.entry(note);
             self.with(|s| s.save_entry(&NewEntry { id: Some(e.id), amount, ..new_entry(e.wallet_id, note, amount) }));
         }
-        fn erase(&self, note: &str) {
+        pub(crate) fn erase(&self, note: &str) {
             let id = self.entry(note).id;
             self.with(|s| s.delete_entries(&[id]));
             self.with(|s| s.delete_forever(id));
         }
         /// Wallet names, then notes that aren't deleted.
-        fn state(&self) -> (Vec<String>, Vec<String>) {
+        pub(crate) fn state(&self) -> (Vec<String>, Vec<String>) {
             let s = self.with(|s| s.snapshot());
             let mut wallets: Vec<String> = s.wallets.into_iter().map(|w| w.name).collect();
             let mut notes: Vec<String> = s.entries.into_iter().filter(|e| e.deleted_at.is_none()).map(|e| e.note).collect();
@@ -664,7 +715,7 @@ pub(crate) mod tests {
             notes.sort();
             (wallets, notes)
         }
-        fn waiting(&self) -> bool {
+        pub(crate) fn waiting(&self) -> bool {
             self.with(|s| s.sync_info()).has_changes
         }
     }

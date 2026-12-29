@@ -1,6 +1,7 @@
+import { listen } from "@tauri-apps/api/event";
 import type { ReactNode } from "react";
 import { create } from "zustand";
-import { type Account, api, type Currency, type EntryType, type Snapshot, type Wallet } from "./api";
+import { type Account, api, type Currency, type DriveReply, type EntryType, type RestoreMode, type Snapshot, type Wallet } from "./api";
 import { inPeriod, monthOf, type Period } from "./dates";
 import { type Lang, setLang, t } from "./i18n";
 import type { AmountStyle, Grouping, Kyat, Rates } from "./money";
@@ -26,13 +27,15 @@ interface State extends Snapshot {
   toast: Toast | null;
   account: Account | null;
   signingIn: boolean;
+  /** A backup or restore is running; "browser" while Google asks the person. */
+  driveBusy: "browser" | "working" | null;
   sync: SyncStatus;
   update: string | null;
 }
 
 export const useStore = create<State>(() => ({
   ready: false, broken: null, wallets: [], entries: [], settings: {}, page: "home", from: "home", period: monthOf(Date.now()), type: "ALL", query: "", picked: [],
-  dialog: null, toast: null, account: null, signingIn: false, sync: "idle", update: null,
+  dialog: null, toast: null, account: null, signingIn: false, driveBusy: null, sync: "idle", update: null,
 }));
 const { getState: get, setState: set } = useStore;
 
@@ -41,6 +44,12 @@ const LANGUAGES = ["SYSTEM", "ENGLISH", "BURMESE", "JAPANESE"] as const;
 export const themeOf = (s: State) => choice<Theme>(s.settings.theme, ["SYSTEM", "LIGHT", "DARK"]);
 export const languageOf = (s: State) => choice<Language>(s.settings.language, LANGUAGES);
 export const totalCurrencyOf = (s: State) => choice<Currency>(s.settings.totalCurrency, ["MMK", "USD", "JPY"]);
+export type AutoBackup = "OFF" | "DAILY" | "EVERY_3_DAYS" | "WEEKLY";
+export const autoBackupOf = (s: State) => choice<AutoBackup>(s.settings.autoBackup, ["DAILY", "OFF", "EVERY_3_DAYS", "WEEKLY"]);
+export const driveStatusOf = (s: State) => ({
+  lastBackupAt: typeof s.settings.lastBackupAt === "number" ? s.settings.lastBackupAt : null,
+  paused: s.settings.autoBackupPaused === true,
+});
 export const syncOnOf = (s: State) => s.settings.syncOn !== false;
 export const styleOf = (s: State): AmountStyle => ({
   kyat: choice<Kyat>(s.settings.kyatLabel, ["MMK", "KS", "KYAT"]),
@@ -172,6 +181,42 @@ function onFocus() {
   if (Date.now() - (get().account?.sync.lastSyncAt ?? 0) > FOCUS_SYNC_MS) void onOpened();
 }
 
+export const browserPage = () => ({ title: "Kashy", done: t("browser_done"), cancelled: t("browser_cancelled") });
+
+/** Backs up, or restores in the given way. Null when it was called off or the account signed out meanwhile. */
+export async function drive(restore: RestoreMode | null): Promise<DriveReply | "otherAccount" | null> {
+  if (!get().account?.signedIn || get().driveBusy) return null;
+  set({ driveBusy: "working" });
+  try {
+    const access = await api.driveAccess(browserPage()).catch(() => "failed" as const);
+    if (access === "cancelled" || access === "signedOut") return null;
+    if (access === "otherAccount") return access;
+    if (access !== "ok") return { kind: "failed", reason: access === "offline" ? "offline" : "access" };
+    set({ driveBusy: "working" });
+    const reply = await api.driveTask(restore).catch((): DriveReply => ({ kind: "failed", reason: "other" }));
+    return reply.kind === "failed" && reply.reason === "signedOut" ? null : reply;
+  } finally {
+    set({ driveBusy: null });
+    await reload();
+    await refreshAccount();
+  }
+}
+
+const AUTO_BACKUP_DAYS: Record<AutoBackup, number> = { OFF: 0, DAILY: 1, EVERY_3_DAYS: 3, WEEKLY: 7 };
+const AUTO_CHECK_MS = 10 * 60_000;
+const DAY_MS = 86_400_000;
+
+/** Runs while the app is open, once the last backup is old enough. One that needs the person waits for Settings. */
+async function autoBackup() {
+  const s = get();
+  const days = AUTO_BACKUP_DAYS[autoBackupOf(s)];
+  const { lastBackupAt, paused } = driveStatusOf(s);
+  if (!days || !s.account?.signedIn || s.driveBusy || paused || (lastBackupAt !== null && Date.now() - lastBackupAt < days * DAY_MS)) return;
+  await api.driveAuto().catch(console.error);
+  await reload();
+  await refreshAccount();
+}
+
 export async function checkUpdate(): Promise<boolean> {
   const found = await api.checkUpdate();
   set({ update: found?.version ?? null });
@@ -190,5 +235,9 @@ export async function start() {
   addEventListener("focus", onFocus);
   addEventListener("blur", () => void sync({ retries: false, visible: false }));
   checkUpdate().catch((e) => console.warn("Couldn't check for updates", e));
+  void listen("drive-browser", () => { if (get().driveBusy) set({ driveBusy: "browser" }); });
+  // The first check waits a little, so starting the app stays quick.
+  setTimeout(() => void autoBackup(), 60_000);
+  setInterval(() => void autoBackup(), AUTO_CHECK_MS);
   await onOpened();
 }

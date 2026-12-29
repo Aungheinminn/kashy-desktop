@@ -1,11 +1,11 @@
 import { getVersion } from "@tauri-apps/api/app";
 import { useEffect, useState } from "react";
-import { api, type Currency, type ImportPreview, type SignInResult } from "../api";
+import { api, type Currency, type ImportPreview, type RestoreMode, type SignInResult } from "../api";
 import { agoName, dayOf } from "../dates";
 import { type Key, t, tn } from "../i18n";
 import { formatMoney, formatRate, formatTotal, type Grouping, type Kyat, KYAT_TEXT } from "../money";
 import {
-  canSync, checkUpdate, closeDialog, go, type Language, languageOf, openDialog, ratesOf, refreshAccount, reload, setSetting, styleOf, sync, syncOnOf, type Theme, themeOf, toast,
+  type AutoBackup, autoBackupOf, browserPage, canSync, checkUpdate, closeDialog, drive, driveStatusOf, go, type Language, languageOf, openDialog, ratesOf, refreshAccount, reload, setSetting, styleOf, sync, syncOnOf, type Theme, themeOf, toast,
   totalCurrencyOf, useStore,
 } from "../store";
 import { Chevron, Confirm, Row, Section, Segments, Sheet, Toggle, useTick } from "./parts";
@@ -17,7 +17,7 @@ const FAILED: Partial<Record<SignInResult, Key>> = { googleFailed: "sign_in_goog
 /** Goes through Google in the browser, then shows the account as it is after. */
 async function throughGoogle(ask: typeof api.signIn) {
   useStore.setState({ signingIn: true });
-  const result = await ask({ title: "Kashy", done: t("browser_done"), cancelled: t("browser_cancelled") }).catch((e): SignInResult => { console.error(e); return "googleFailed"; });
+  const result = await ask(browserPage()).catch((e): SignInResult => { console.error(e); return "googleFailed"; });
   useStore.setState({ signingIn: false });
   await refreshAccount();
   const problem = result === "serverFailed" && ask === api.requestSync ? "sync_request_failed" : FAILED[result];
@@ -74,6 +74,59 @@ function AccountRows() {
       {canSync(s) && <Row title={t("sync_now")} off={s.sync === "syncing"} onClick={() => void sync()} end={s.sync === "syncing" ? <span className="spin" /> : <Chevron />} />}
       {a.hasServerAccount && <Row title={<span className="ex">{t("delete_account")}</span>} sub={t("delete_account_hint")} end={<Chevron />}
         onClick={() => openDialog(<Confirm title={t("delete_account_title")} message={t("delete_account_message")} action={t("delete")} wait={5} onYes={() => void deleteAccount()} />)} />}
+    </>
+  );
+}
+
+async function runDrive(restore: RestoreMode | null) {
+  const reply = await drive(restore);
+  if (!reply) return;
+  if (reply === "otherAccount") return toast(t("sync_request_other_account"));
+  switch (reply.kind) {
+    case "backedUp":
+      return toast(reply.sheetFailed ? t("drive_sheet_failed") : reply.added + reply.updated ? t("drive_backed_up_merged", reply.added, reply.updated) : t(reply.upToDate ? "drive_up_to_date" : "drive_backed_up"));
+    case "restored": return toast(t("drive_restored", reply.added, reply.updated));
+    case "replaced": return toast(t("drive_replaced"));
+    case "noBackup": return toast(t("drive_no_backup"));
+    default: return toast(t(({ access: "drive_connect_failed", offline: "drive_offline", unreadable: "drive_unreadable" } as const)[reply.reason as "access"] ?? "something_failed"), t("retry"), () => void runDrive(restore));
+  }
+}
+
+function RestoreSheet() {
+  const [replacing, setReplacing] = useState(false);
+  const run = (mode: RestoreMode) => { closeDialog(); void runDrive(mode); };
+  return (
+    <Sheet title={t("drive_restore")}>
+      <p className={replacing ? "ex" : "m"}>{t(replacing ? "restore_replace_warning" : "restore_message")}</p>
+      <div className="two">
+        {replacing ? <button type="button" className="btn l" onClick={closeDialog}>{t("cancel")}</button> : <button type="button" className="btn f" data-first onClick={() => run("merge")}>{t("restore_merge")}</button>}
+        {/* Replacing takes a second click, after the warning. */}
+        <button type="button" className="btn d" onClick={() => (replacing ? run("replace") : setReplacing(true))}>{t("restore_replace")}</button>
+      </div>
+    </Sheet>
+  );
+}
+
+function DriveRows() {
+  const s = useStore();
+  const a = s.account;
+  const { lastBackupAt, paused } = driveStatusOf(s);
+  const every = autoBackupOf(s);
+  const off = !a?.signedIn || s.driveBusy !== null;
+  const stopped = paused && every !== "OFF";
+  return (
+    <>
+      <Row title={t("drive_back_up")} off={off} onClick={() => void runDrive(null)} end={s.driveBusy ? <span className="spin" /> : <Chevron />}
+        sub={!a?.signedIn ? t("drive_signed_out") : s.driveBusy === "browser" ? t("browser_title") : s.driveBusy ? t("drive_working") : lastBackupAt ? t("drive_last_backup", agoName(lastBackupAt)) : t("drive_uploads_to", a.email ?? "")} />
+      {s.driveBusy === "browser" && <Row title={<span className="pri b">{t("cancel")}</span>} onClick={() => void api.cancelSignIn()} />}
+      <Row title={t("drive_restore")} off={off} onClick={() => openDialog(<RestoreSheet />)} end={<Chevron />} />
+      {a?.signedIn && (
+        <div className="cell">{t("auto_backup")}
+          <Segments<AutoBackup> label={t("auto_backup")} value={every} onPick={(v) => void setSetting("autoBackup", v)}
+            options={[["OFF", t("auto_backup_off")], ["DAILY", t("auto_backup_daily")], ["EVERY_3_DAYS", t("auto_backup_every_3_days")], ["WEEKLY", t("auto_backup_weekly")]]} />
+          <p className={`s ${stopped ? "ex" : "m"}`} style={{ marginTop: 10 }}>{t(stopped ? "auto_backup_paused" : "auto_backup_hint")}</p>
+        </div>
+      )}
     </>
   );
 }
@@ -168,6 +221,7 @@ export function Settings() {
       <Head title={t("settings")} />
       <div className="cols">
         <Section title={t("account")}><AccountRows /></Section>
+        <Section title={t("google_drive")}><DriveRows /></Section>
         <Section title={t("data")}>
           <Row title={t("export_data")} sub={t("export_data_hint")} onClick={() => openDialog(<ExportSheet />)} end={<Chevron />} />
           <Row title={t("import_data")} sub={t("import_data_hint")} onClick={() => void chooseImport()} end={<Chevron />} />

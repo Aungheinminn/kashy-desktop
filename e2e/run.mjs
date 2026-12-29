@@ -4,6 +4,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { setTimeout as wait } from "node:timers/promises";
 import { chromium } from "playwright-core";
 import { startServer, startUpdates } from "./server.mjs";
@@ -161,6 +162,45 @@ async function signInAndSync({ page }) {
   await add(page, "700", "Added while closing");
 }
 
+async function backUpToDrive() {
+  let app = await launch();
+  let { page } = app;
+  await page.getByRole("button", { name: "Settings", exact: true }).first().click();
+  await page.getByRole("button", { name: "Back up now" }).click();
+  await page.getByText("Backed up to Google Drive").waitFor({ timeout: 60_000 });
+  await shot(page, "backed-up");
+  assert(server.backup().entries.some((e) => e.note === "Added on the phone"));
+  assert.match(server.sheet(), /Added on the phone/);
+
+  await page.getByRole("button", { name: "Back", exact: true }).click();
+  await add(page, "900", "After the backup");
+  await page.getByRole("button", { name: "Settings", exact: true }).first().click();
+  await page.getByRole("button", { name: "Restore from Drive" }).click();
+  await page.getByRole("button", { name: "Replace" }).click();
+  await page.getByText("This can't be undone").waitFor();
+  await page.getByRole("button", { name: "Replace" }).click();
+  await page.getByText("Replaced with the backup").waitFor();
+  await page.getByRole("button", { name: "Back", exact: true }).click();
+  await page.locator(".day").getByText("Added on the phone").waitFor();
+  assert.equal(await page.locator(".day").getByText("After the backup").count(), 0);
+  check("backing up to Drive and restoring");
+  await quit(app);
+
+  // Two days later.
+  const db = new DatabaseSync(join(data, "kashy.db"));
+  db.prepare("UPDATE settings SET value = ? WHERE key = 'lastBackupAt'").run(String(Date.now() - 2 * 86_400_000));
+  db.close();
+  app = await launch();
+  ({ page } = app);
+  await add(page, "300", "For the automatic backup");
+  for (let waited = 0; !server.backup().entries.some((e) => e.note === "For the automatic backup"); waited++) {
+    assert(waited < 90, "the automatic backup never ran");
+    await wait(1_000);
+  }
+  check("automatic backup");
+  await quit(app);
+}
+
 /** Takes an update the way a person would, and finds everything still there in the new version. */
 async function takeUpdate() {
   if (!process.env.KASHY_NEXT_SETUP) return console.log("skip the update: this run has no newer version to install");
@@ -198,5 +238,6 @@ await signInAndSync(app);
 await quit(app);
 assert(server.entry("Added while closing"), "what was waiting is sent on the way out");
 check("closing the window sends what was waiting");
+await backUpToDrive();
 await takeUpdate();
 process.exit(0);

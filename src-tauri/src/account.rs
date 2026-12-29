@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, State};
 use tauri_plugin_opener::OpenerExt;
 
+use crate::drive::Backups;
 use crate::Data;
 
 /// Set when the app is built; without them it works, but Settings says sign-in isn't set up.
@@ -17,6 +18,8 @@ const GOOGLE_CLIENT_SECRET: Option<&str> = option_env!("KASHY_DESKTOP_CLIENT_SEC
 pub struct Online {
     server: Option<HttpServer>,
     pub google: Option<GoogleClient>,
+    /// Where Google Drive is, when it is a stand-in for tests.
+    pub test_drive: Option<String>,
     pub cancel_sign_in: AtomicBool,
     /// Moves on to make a running sync give up before its next write.
     sync_generation: AtomicU64,
@@ -28,12 +31,14 @@ impl Online {
         let given = |value: Option<&'static str>| value.filter(|v| !v.is_empty());
         let mut google = given(GOOGLE_CLIENT_ID).zip(given(GOOGLE_CLIENT_SECRET)).map(|(id, secret)| GoogleClient::new(id, secret));
         let mut server = given(API_BASE_URL).map(HttpServer::new);
+        let mut test_drive = None;
         // A stand-in for Google and the server, for tests. Only one on this very PC is ever accepted.
         if let Some(base) = std::env::var("KASHY_TEST_SERVER").ok().filter(|url| url.starts_with("http://127.0.0.1:")) {
             google = Some(GoogleClient::new("test-client", "test-secret").with_urls(format!("{base}/google/auth"), format!("{base}/google/token")));
             server = Some(HttpServer::new(&base));
+            test_drive = Some(base);
         }
-        Online { server, google, cancel_sign_in: AtomicBool::new(false), sync_generation: AtomicU64::new(0), syncing: Mutex::new(()) }
+        Online { server, google, test_drive, cancel_sign_in: AtomicBool::new(false), sync_generation: AtomicU64::new(0), syncing: Mutex::new(()) }
     }
 
     fn stop_sync(&self) {
@@ -132,7 +137,7 @@ fn ask_google(app: &AppHandle, online: &Online, page: PageText) -> Result<Signed
     let open = |url: &str| app.opener().open_url(url, None::<&str>).map_err(|e| e.to_string());
     google.sign_in(&page, open, || online.cancel_sign_in.load(Ordering::SeqCst)).map_err(|e| match e {
         GoogleError::Cancelled => SignInResult::Cancelled,
-        GoogleError::Offline | GoogleError::Failed(_) => SignInResult::GoogleFailed,
+        GoogleError::Offline | GoogleError::NeedsPerson | GoogleError::Failed(_) => SignInResult::GoogleFailed,
     })
 }
 
@@ -175,15 +180,20 @@ pub fn refresh_account(data: State<'_, Data>, online: State<'_, Online>) -> Resu
 }
 
 #[tauri::command(async)]
-pub fn sign_out(data: State<'_, Data>, online: State<'_, Online>) -> Result<(), String> {
+pub fn sign_out(data: State<'_, Data>, online: State<'_, Online>, backups: State<'_, Backups>) -> Result<(), String> {
     online.stop_sync();
+    backups.stop();
     db(&data).run(|s| s.sign_out()).map_err(|e| e.to_string())
 }
 
 #[tauri::command(async)]
-pub fn delete_account(data: State<'_, Data>, online: State<'_, Online>) -> Result<bool, String> {
+pub fn delete_account(data: State<'_, Data>, online: State<'_, Online>, backups: State<'_, Backups>) -> Result<bool, String> {
     let Some(server) = &online.server else { return Ok(false) };
-    core::delete_account(&db(&data), server, || online.stop_sync()).map_err(|e| e.to_string())
+    let gone = core::delete_account(&db(&data), server, || online.stop_sync()).map_err(|e| e.to_string())?;
+    if gone {
+        backups.stop();
+    }
+    Ok(gone)
 }
 
 #[tauri::command(async)]

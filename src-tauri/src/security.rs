@@ -22,3 +22,11 @@ impl Protect for WindowsAccount {
         None
     }
 }
+
+#[cfg(windows)]
+pub use kashy_winsec::good_time_for_backup;
+
+#[cfg(not(windows))]
+pub fn good_time_for_backup() -> bool {
+    true
+}
