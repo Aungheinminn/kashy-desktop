@@ -8,7 +8,8 @@ import type { AmountStyle, Grouping, Kyat, Rates } from "./money";
 export type Page = "home" | "wallets" | "deleted" | "settings";
 export type Theme = "SYSTEM" | "LIGHT" | "DARK";
 export type Language = "SYSTEM" | "ENGLISH" | "BURMESE" | "JAPANESE";
-interface Toast { text: string; undo?: () => void }
+export type SyncStatus = "idle" | "syncing" | "synced" | "failed";
+interface Toast { text: string; action?: { label: string; run: () => void } }
 
 interface State extends Snapshot {
   ready: boolean;
@@ -25,14 +26,13 @@ interface State extends Snapshot {
   toast: Toast | null;
   account: Account | null;
   signingIn: boolean;
-  syncing: boolean;
-  syncFailed: boolean;
+  sync: SyncStatus;
   update: string | null;
 }
 
 export const useStore = create<State>(() => ({
   ready: false, broken: null, wallets: [], entries: [], settings: {}, page: "home", from: "home", period: monthOf(Date.now()), type: "ALL", query: "", picked: [],
-  dialog: null, toast: null, account: null, signingIn: false, syncing: false, syncFailed: false, update: null,
+  dialog: null, toast: null, account: null, signingIn: false, sync: "idle", update: null,
 }));
 const { getState: get, setState: set } = useStore;
 
@@ -54,6 +54,7 @@ export function ratesOf(s: State): Rates {
 }
 export const walletOf = (s: State): Wallet => s.wallets.find((w) => w.id === s.settings.walletId) ?? s.wallets[0];
 export const live = (s: State) => s.entries.filter((e) => e.deletedAt === null);
+/** Whether this PC syncs: signed in, approved on the server, and not switched off here. */
 export const canSync = (s: State) => s.account?.access === "approved" && syncOnOf(s);
 
 export function shownEntries(s: State) {
@@ -103,9 +104,9 @@ export async function change<T>(run: () => Promise<T>): Promise<T | undefined> {
 export const setSetting = (key: string, value: unknown) => change(() => api.setSetting(key, value));
 
 let hide: ReturnType<typeof setTimeout>;
-export function toast(text: string, undo?: () => void) {
+export function toast(text: string, label?: string, run?: () => void) {
   clearTimeout(hide);
-  set({ toast: { text, undo } });
+  set({ toast: { text, action: label && run ? { label, run } : undefined } });
   hide = setTimeout(() => set({ toast: null }), 5000);
 }
 export const closeToast = () => set({ toast: null });
@@ -120,35 +121,55 @@ export function selectWallet(id: number) {
 export async function deleteEntries(ids: number[]) {
   await change(() => api.deleteEntries(ids));
   set({ picked: [] });
-  toast(ids.length === 1 ? t("entry_deleted") : t("entries_deleted_other", ids.length), () => void change(() => api.restoreEntries(ids)));
+  toast(ids.length === 1 ? t("entry_deleted") : t("entries_deleted_other", ids.length), t("undo"), () => void change(() => api.restoreEntries(ids)));
 }
 
 export const refreshAccount = async () => set({ account: await api.account() });
 
-const RETRY_DELAYS = [2_000, 5_000];
-/** `shown` is a sync the person can see: it tries again when the network fails, and says so when it gives up. */
-export async function sync(shown: boolean) {
-  if (!canSync(get()) || get().syncing) return;
-  set({ syncing: true, syncFailed: false });
-  let outcome = await api.sync();
-  for (const delay of shown ? RETRY_DELAYS : []) {
-    if (outcome !== "retry") break;
-    await new Promise((done) => setTimeout(done, delay));
-    outcome = await api.sync();
-  }
-  set({ syncing: false, syncFailed: outcome === "retry" || outcome === "failed" });
-  await reload();
-  await refreshAccount();
+const RETRY_DELAYS_MS = [2_000, 5_000];
+const SYNCED_SHOWN_MS = 2_000;
+let syncing: Promise<void> | null = null;
+let shown: ReturnType<typeof setTimeout>;
+
+/** A sync the person can see tries a passing problem again; Retry and the quiet ones make a single attempt. */
+export function sync({ retries = true, visible = true } = {}): Promise<void> {
+  if (!canSync(get())) return Promise.resolve();
+  syncing ??= attempt(retries ? RETRY_DELAYS_MS : [], visible).finally(() => { syncing = null; });
+  return syncing;
 }
 
-/** Opening the window or coming back to it: syncs, or finds out whether an account that can't yet has been approved. */
-async function wake(shown: boolean) {
+async function attempt(delays: number[], visible: boolean) {
+  const show = (status: SyncStatus) => { if (visible) { clearTimeout(shown); set({ sync: status }); } };
+  show("syncing");
+  let outcome = await api.sync().catch(() => "failed" as const);
+  for (const delay of delays) {
+    if (outcome !== "retry") break;
+    await new Promise((done) => setTimeout(done, delay));
+    if (!canSync(get())) { outcome = "stopped"; break; }
+    outcome = await api.sync().catch(() => "failed" as const);
+  }
+  await reload();
+  await refreshAccount();
+  if (outcome === "done") {
+    show("synced");
+    if (visible) shown = setTimeout(() => set({ sync: "idle" }), SYNCED_SHOWN_MS);
+  } else show(outcome === "retry" || outcome === "failed" ? "failed" : "idle");
+}
+
+/** Syncs, or finds out whether an account that can't yet has been approved. */
+async function onOpened() {
   if (!get().account?.signedIn) return;
   if (get().account?.access !== "approved") {
     await api.refreshAccount().catch(console.error);
     await refreshAccount();
   }
-  await sync(shown);
+  await sync();
+}
+
+const FOCUS_SYNC_MS = 60_000;
+/** Going back and forth between windows shouldn't sync each time. */
+function onFocus() {
+  if (Date.now() - (get().account?.sync.lastSyncAt ?? 0) > FOCUS_SYNC_MS) void onOpened();
 }
 
 export async function checkUpdate(): Promise<boolean> {
@@ -166,8 +187,8 @@ export async function start() {
     return;
   }
   addEventListener("languagechange", () => void reload());
-  addEventListener("focus", () => void wake(false));
-  addEventListener("blur", () => void sync(false));
+  addEventListener("focus", onFocus);
+  addEventListener("blur", () => void sync({ retries: false, visible: false }));
   checkUpdate().catch((e) => console.warn("Couldn't check for updates", e));
-  await wake(true);
+  await onOpened();
 }

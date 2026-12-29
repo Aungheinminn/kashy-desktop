@@ -1,11 +1,11 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import type { Entry, EntryType } from "../api";
-import { dayName, dayOf, isLatest, monthName, monthOf, periodName, stepPeriod, timeName } from "../dates";
+import { agoName, dayName, dayOf, isLatest, monthName, monthOf, periodName, stepPeriod, timeName } from "../dates";
 import { t } from "../i18n";
 import { convert, formatEntry, formatMoney, formatTotal } from "../money";
 import { balances, canSync, closeDialog, deleteEntries, go, openDialog, ratesOf, selectWallet, shownEntries, styleOf, sync, totalCurrencyOf, useStore, walletOf } from "../store";
 import { openEntry } from "./EntrySheet";
-import { Chevron, Icon, Segments, Sheet } from "./parts";
+import { Chevron, Icon, Segments, Sheet, useTick } from "./parts";
 import { askUpdate } from "./Update";
 import { openWallet } from "./Wallets";
 
@@ -24,14 +24,15 @@ export function useTotal(): string {
 
 function SyncLine() {
   const s = useStore();
+  useTick(30_000);
   const on = canSync(s);
   const a = s.account;
-  const text = !a?.signedIn ? t("saved_on_pc") : a.access === "requested" ? t("waiting_approval") : !on ? t("sync_off") : s.syncing ? t("syncing") : s.syncFailed ? t("sync_failed")
-    : a.sync.hasChanges || !a.sync.lastSyncAt ? t("sync_changes_waiting") : t("synced");
+  const text = !a?.signedIn ? t("saved_on_pc") : a.access === "requested" ? t("waiting_approval") : !on ? t("sync_off") : s.sync === "syncing" ? t("syncing") : s.sync === "failed" ? t("sync_failed") : s.sync === "synced" ? t("synced")
+    : a.sync.hasChanges || !a.sync.lastSyncAt ? t("sync_changes_waiting") : t("sync_last", agoName(a.sync.lastSyncAt));
   return (
     <div className="stat" role="status">
-      <span className={`dot${on && !s.syncFailed ? "" : " off"}`} /><span className="g">{text}</span>
-      {on ? <button type="button" className="lk" disabled={s.syncing} onClick={() => void sync(true)}>{t(s.syncFailed ? "retry" : "sync_now")}</button>
+      <span className={`dot${on && s.sync !== "failed" ? "" : " off"}`} /><span className="g">{text}</span>
+      {on ? <button type="button" className="lk" title={`${t("sync_now")} (F5)`} disabled={s.sync === "syncing"} onClick={() => void sync({ retries: s.sync !== "failed" })}>{t(s.sync === "failed" ? "retry" : "sync_now")}</button>
         : <button type="button" className="lk" onClick={() => go("settings")}>{t(a?.signedIn ? "settings" : "sign_in")}</button>}
     </div>
   );

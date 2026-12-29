@@ -1,14 +1,14 @@
 import { getVersion } from "@tauri-apps/api/app";
 import { useEffect, useState } from "react";
 import { api, type Currency, type ImportPreview, type SignInResult } from "../api";
-import { dateName, dayOf } from "../dates";
+import { agoName, dayOf } from "../dates";
 import { type Key, t, tn } from "../i18n";
 import { formatMoney, formatRate, formatTotal, type Grouping, type Kyat, KYAT_TEXT } from "../money";
 import {
   canSync, checkUpdate, closeDialog, go, type Language, languageOf, openDialog, ratesOf, refreshAccount, reload, setSetting, styleOf, sync, syncOnOf, type Theme, themeOf, toast,
   totalCurrencyOf, useStore,
 } from "../store";
-import { Chevron, Confirm, Row, Section, Segments, Sheet, Toggle } from "./parts";
+import { Chevron, Confirm, Row, Section, Segments, Sheet, Toggle, useTick } from "./parts";
 import { askUpdate } from "./Update";
 import { CURRENCIES, Head } from "./Wallets";
 
@@ -20,24 +20,26 @@ async function throughGoogle(ask: typeof api.signIn) {
   const result = await ask({ title: "Kashy", done: t("browser_done"), cancelled: t("browser_cancelled") }).catch((e): SignInResult => { console.error(e); return "googleFailed"; });
   useStore.setState({ signingIn: false });
   await refreshAccount();
-  const problem = FAILED[result];
-  if (problem) toast(t(problem));
-  if (result === "ok") await sync(true);
+  const problem = result === "serverFailed" && ask === api.requestSync ? "sync_request_failed" : FAILED[result];
+  if (problem) toast(t(problem), t("retry"), () => void throughGoogle(ask));
+  if (result === "ok") await sync();
 }
 
 async function signOut() {
   await api.signOut();
-  useStore.setState({ syncFailed: false });
+  useStore.setState({ sync: "idle" });
   await refreshAccount();
 }
 async function deleteAccount() {
   const gone = await api.deleteAccount().catch(() => false);
   await refreshAccount();
-  toast(t(gone ? "account_deleted" : "delete_account_failed"));
+  if (gone) toast(t("account_deleted"));
+  else toast(t("delete_account_failed"), t("retry"), () => void deleteAccount());
 }
 
 function AccountRows() {
   const s = useStore();
+  useTick(30_000);
   const a = s.account;
   if (s.signingIn) {
     return (
@@ -60,18 +62,18 @@ function AccountRows() {
   const last = a.sync.lastSyncAt;
   return (
     <>
-      <Row title={<span className="b">{a.name ?? a.email}</span>} sub={a.name && a.email}
+      <Row lead={<span className="ic av" aria-hidden="true">{[...(a.name ?? a.email ?? "")][0]?.toUpperCase()}</span>} title={<span className="b">{a.name ?? a.email}</span>} sub={a.name && a.email}
         end={<button type="button" className="lk" onClick={() => openDialog(<Confirm title={t("sign_out_title")} message={t("sign_out_message")} action={t("sign_out")} onYes={() => void signOut()} />)}>{t("sign_out")}</button>} />
       {a.canAsk && a.access === "none" && <Row title={title} sub={t("sync_request_hint")} end={<button type="button" className="lk" onClick={() => void throughGoogle(api.requestSync)}>{t("sync_request")}</button>} />}
       {a.access === "requested" && <Row title={title} sub={t("sync_requested_hint")} />}
       {a.access === "blocked" && <Row title={title} sub={t("sync_blocked")} />}
       {a.access === "approved" && (
-        <Toggle title={title} on={on} sub={!on ? t("sync_off") : s.syncing ? t("syncing") : s.syncFailed ? t("sync_failed") : last ? t("sync_last", dateName(last)) : t("sync_changes_waiting")}
-          onChange={(next) => void setSetting("syncOn", next).then(() => (next ? sync(true) : api.stopSync()))} />
+        <Toggle title={title} on={on} sub={!on ? t("sync_off") : s.sync === "syncing" ? t("syncing") : s.sync === "failed" ? t("sync_failed") : a.sync.hasChanges || !last ? t("sync_changes_waiting") : t("sync_last", agoName(last))}
+          onChange={(next) => void setSetting("syncOn", next).then(() => (next ? sync() : api.stopSync()))} />
       )}
-      {canSync(s) && <Row title={t("sync_now")} off={s.syncing} onClick={() => void sync(true)} end={s.syncing ? <span className="spin" /> : <Chevron />} />}
+      {canSync(s) && <Row title={t("sync_now")} off={s.sync === "syncing"} onClick={() => void sync()} end={s.sync === "syncing" ? <span className="spin" /> : <Chevron />} />}
       {a.hasServerAccount && <Row title={<span className="ex">{t("delete_account")}</span>} sub={t("delete_account_hint")} end={<Chevron />}
-        onClick={() => openDialog(<Confirm title={t("delete_account_title")} message={t("delete_account_message")} action={t("delete")} onYes={() => void deleteAccount()} />)} />}
+        onClick={() => openDialog(<Confirm title={t("delete_account_title")} message={t("delete_account_message")} action={t("delete")} wait={5} onYes={() => void deleteAccount()} />)} />}
     </>
   );
 }

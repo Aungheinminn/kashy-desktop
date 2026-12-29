@@ -16,7 +16,7 @@ Data is kept in `%APPDATA%\com.aungheinmin.kashy\kashy.db`.
 
 ## Account and sync
 
-Signing in opens Google in the browser, which answers to a port this PC listens on. Wallets sync only once the account is approved on the server (see the backend's README). Sync follows the Android app's `ServerSync.kt`: the latest change wins, and a wallet deleted on one device stays if another added entries to it that hadn't synced. A change to those rules has to be made in both. It runs when the window opens, comes back to the front or loses focus, and from **Sync now**.
+Signing in opens Google in the browser, which answers to a port this PC listens on. Wallets sync only once the account is approved on the server (see the backend's README). Sync follows the Android app's `ServerSync.kt`: the latest change wins, and a wallet deleted on one device stays if another added entries to it that hadn't synced. A change to those rules has to be made in both. It runs when the window opens, comes back to the front or loses focus, from **Sync now** or F5, and quietly after closing.
 
 The Windows build reads the repository variables `KASHY_API_BASE_URL` and `KASHY_DESKTOP_CLIENT_ID` and the secret `KASHY_DESKTOP_CLIENT_SECRET`, from a Google client of type **Desktop app** in Kashy's Google Cloud project. The backend has to know the same client ID as `GOOGLE_DESKTOP_CLIENT_ID`. Without them the app works, and Settings says sign-in isn't set up.
 

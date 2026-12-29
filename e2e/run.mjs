@@ -156,6 +156,9 @@ async function signInAndSync({ page }) {
   await page.locator(".day").getByText("Added on the phone").waitFor();
   assert.equal(await balance(page), "186,500 MMK");
   check("signing in, asking for access and syncing both ways");
+
+  // Closed straight after adding, the way a person would.
+  await add(page, "700", "Added while closing");
 }
 
 /** Takes an update the way a person would, and finds everything still there in the new version. */
@@ -193,5 +196,7 @@ async function takeUpdate() {
 const app = await everyday();
 await signInAndSync(app);
 await quit(app);
+assert(server.entry("Added while closing"), "what was waiting is sent on the way out");
+check("closing the window sends what was waiting");
 await takeUpdate();
 process.exit(0);

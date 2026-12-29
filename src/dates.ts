@@ -1,4 +1,4 @@
-import { lang } from "./i18n";
+import { lang, t, tn } from "./i18n";
 
 /** "" is all time, "2026" a year and "2026-12" a month. */
 export type Period = string;
@@ -32,3 +32,16 @@ export function periodName(period: Period, style: "long" | "short"): string {
 export const dayName = (at: number) => format(at, { day: "numeric", month: "short" });
 export const timeName = (at: number) => format(at, { hour: "numeric", minute: "2-digit", hour12: true }).replace(/\b(am|pm)\b/, (x) => x.toUpperCase());
 export const dateName = (at: number) => `${format(at, { day: "numeric", month: "short", year: "numeric" })}, ${timeName(at)}`;
+
+/** "just now", minutes within the hour, then today, yesterday or a date, with the time. */
+export function agoName(at: number, now = Date.now()): string {
+  const minutes = Math.floor((now - at) / 60_000);
+  if (minutes < 1) return t("sync_just_now");
+  if (minutes < 60) return tn("sync_minutes_ago", minutes);
+  const yesterday = new Date(now);
+  yesterday.setDate(yesterday.getDate() - 1);
+  if (dayOf(at) === dayOf(now)) return t("sync_today_at", timeName(at));
+  if (dayOf(at) === dayOf(yesterday)) return t("sync_yesterday_at", timeName(at));
+  const sameYear = new Date(at).getFullYear() === new Date(now).getFullYear();
+  return t("sync_date_at", format(at, { day: "numeric", month: "short", year: sameYear ? undefined : "numeric" }), timeName(at));
+}

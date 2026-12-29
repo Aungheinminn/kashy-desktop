@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useRef } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { closeDialog } from "../store";
 import { t } from "../i18n";
 
@@ -23,8 +23,8 @@ export function Segments<T extends string>({ options, value, onPick, look, label
 
 export const Section = ({ title, children }: { title: string; children: ReactNode }) => <section><h2 className="sh">{title}</h2><div className="card">{children}</div></section>;
 
-export function Row({ title, sub, end, onClick, off, role, checked }: { title: ReactNode; sub?: ReactNode; end?: ReactNode; onClick?: () => void; off?: boolean; role?: "switch"; checked?: boolean }) {
-  const inside = <><span className="g">{title}{sub && <span className="s m" style={{ display: "block" }}>{sub}</span>}</span>{end}</>;
+export function Row({ lead, title, sub, end, onClick, off, role, checked }: { lead?: ReactNode; title: ReactNode; sub?: ReactNode; end?: ReactNode; onClick?: () => void; off?: boolean; role?: "switch"; checked?: boolean }) {
+  const inside = <>{lead}<span className="g">{title}{sub && <span className="s m" style={{ display: "block" }}>{sub}</span>}</span>{end}</>;
   const className = `row${off ? " dim" : ""}`;
   return onClick ? <button type="button" className={className} disabled={off} onClick={onClick} role={role} aria-checked={checked}>{inside}</button> : <div className={className}>{inside}</div>;
 }
@@ -61,13 +61,29 @@ export function Sheet({ title, children, onClose = closeDialog, sticky }: { titl
   );
 }
 
-export function Confirm({ title, message, action, onYes }: { title: string; message: string; action: string; onYes: () => void }) {
+/** Draws again every so often, so "5 min ago" moves on by itself. */
+export function useTick(ms: number) {
+  const [, tick] = useState(0);
+  useEffect(() => {
+    const timer = setInterval(() => tick((n) => n + 1), ms);
+    return () => clearInterval(timer);
+  }, [ms]);
+}
+
+/** `wait` is how many seconds pass before the action can be chosen. */
+export function Confirm({ title, message, action, onYes, wait = 0 }: { title: string; message: string; action: string; onYes: () => void; wait?: number }) {
+  const [left, setLeft] = useState(wait);
+  useEffect(() => {
+    if (!wait) return;
+    const timer = setInterval(() => setLeft((n) => Math.max(0, n - 1)), 1000);
+    return () => clearInterval(timer);
+  }, [wait]);
   return (
     <Sheet title={title}>
       <p className="m">{message}</p>
       <div className="two">
         <button type="button" className="btn l" data-first onClick={closeDialog}>{t("cancel")}</button>
-        <button type="button" className="btn d" onClick={() => { closeDialog(); onYes(); }}>{action}</button>
+        <button type="button" className="btn d" disabled={left > 0} onClick={() => { closeDialog(); onYes(); }}>{left > 0 ? t("delete_countdown", left) : action}</button>
       </div>
     </Sheet>
   );
