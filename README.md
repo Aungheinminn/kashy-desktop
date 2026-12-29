@@ -12,7 +12,7 @@ Tauri 2, React and TypeScript for the screens, and Rust with SQLite for storage.
 - `src-tauri/src`: the window and the commands the screens call.
 - `src/i18n`: English, Burmese and Japanese, taken from the Android app. A test fails when a text is missing.
 
-Data is kept in `%APPDATA%\\com.aungheinmin.kashy\\kashy.db`.
+Data is kept in `%APPDATA%\com.aungheinmin.kashy\kashy.db`.
 
 ## Account and sync
 

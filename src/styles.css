@@ -50,7 +50,7 @@ svg { display: block; flex: none; }
 .top { display: flex; align-items: center; justify-content: space-between; }
 .bal { text-align: center; padding: 28px 0 20px; display: grid; justify-items: center; gap: 2px; }
 .big { font-size: 44px; line-height: 1.15; font-weight: 700; letter-spacing: -.025em; border-radius: 12px; padding: 0 8px; }
-.big small { font-size: 20px; font-weight: 600; letter-spacing: 0; color: var(--mut); margin-left: 7px; }
+.big small { font-size: 20px; font-weight: 600; letter-spacing: 0; color: var(--mut); }
 .two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
 .tot { border-radius: 20px; background: var(--card); box-shadow: var(--lift); padding: 14px 16px; }
 .tot b { display: block; font-size: 18px; font-weight: 600; margin-top: 2px; }

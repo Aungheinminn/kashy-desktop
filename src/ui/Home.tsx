@@ -88,7 +88,7 @@ function Left() {
       {s.update && <div className="card" style={{ marginTop: 14, flex: "none" }}><button type="button" className="row" onClick={() => askUpdate(s.update!)}><span className="g b pri">{t("update_to", s.update)}</span><Chevron /></button></div>}
       <div className="bal">
         <h1 className="s m">{label}</h1>
-        <button type="button" className={`big${net < 0 ? " ex" : ""}`} onClick={() => setFull(!full)}>{cut > 0 ? <>{big.slice(0, cut)}<small>{big.slice(cut + 1)}</small></> : big}</button>
+        <button type="button" className={`big${net < 0 ? " ex" : ""}`} onClick={() => setFull(!full)}>{cut > 0 ? <>{big.slice(0, cut)}{" "}<small>{big.slice(cut + 1)}</small></> : big}</button>
         {!plain && <span className="s m">{t("wallet_balance", show(all.get(wallet.id) ?? 0, wallet.currency, style))}</span>}
       </div>
       <div className="two">
