@@ -1,0 +1,193 @@
+/** Uses the installed app the way a person would, on data of its own, and takes screenshots along the way. */
+import assert from "node:assert/strict";
+import { spawn, spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { setTimeout as wait } from "node:timers/promises";
+import { chromium } from "playwright-core";
+import { startServer, startUpdates } from "./server.mjs";
+
+const exe = process.env.KASHY_EXE;
+assert(exe, "KASHY_EXE must point at the installed app");
+const out = join(import.meta.dirname, "out");
+mkdirSync(out, { recursive: true });
+let data = mkdtempSync(join(tmpdir(), "kashy-"));
+/** Opened by the policy that windows.yml sets. */
+const PORT = 9333;
+const server = await startServer();
+const updates = await startUpdates(process.env.TEST_CERTIFICATE, process.env.KASHY_NEXT_SETUP);
+
+/** What the desktop and the app's processes look like, for when its window can't be reached. */
+function diagnose(app, stderr) {
+  const file = join(out, "desktop.png");
+  const { stdout } = spawnSync("pwsh", ["-NoProfile", "-Command", `
+    Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+    $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+    $image = [System.Drawing.Bitmap]::new($b.Width, $b.Height)
+    [System.Drawing.Graphics]::FromImage($image).CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
+    $image.Save('${file}')
+    Get-CimInstance Win32_Process | Where-Object Name -match 'kashy' | Format-List Name, ProcessId, CommandLine
+    Get-NetTCPConnection -LocalPort ${PORT} -ErrorAction SilentlyContinue | Format-Table LocalAddress, State, OwningProcess
+    Get-WinEvent -FilterHashtable @{ LogName = 'Application'; StartTime = (Get-Date).AddMinutes(-5) } -ErrorAction SilentlyContinue | Where-Object Message -match 'kashy' | Format-List Message
+  `], { encoding: "utf8" });
+  console.error("exit code:", app?.exitCode, "\nstderr:", stderr, "\n", stdout);
+}
+
+async function launch() {
+  const app = spawnApp();
+  return { app, ...(await connect(app)) };
+}
+
+function spawnApp() {
+  const app = spawn(exe, [], {
+    env: {
+      ...process.env, KASHY_TEST_SERVER: server.url, KASHY_TEST_UPDATES: updates.url,
+      ...(data && { KASHY_DATA_DIR: data, WEBVIEW2_USER_DATA_FOLDER: join(data, "webview") }),
+    },
+  });
+  return app;
+}
+
+/** Reaches the window of the app that is running, whoever started it. */
+async function connect(app) {
+  let stderr = "";
+  app?.stderr.on("data", (d) => { stderr += d; });
+  let refused;
+  const exited = new Promise((resolve) => app?.once("exit", resolve));
+  let browser;
+  for (let tries = 0; !browser; tries++) {
+    browser = await chromium.connectOverCDP(`http://127.0.0.1:${PORT}`).catch((e) => { refused = e; return null; });
+    if (!browser && (tries >= 120 || (app && app.exitCode !== null))) {
+      diagnose(app, stderr);
+      throw new Error("the app's window never came up", { cause: refused });
+    }
+    if (!browser) await wait(500);
+  }
+  const context = browser.contexts()[0];
+  const page = context.pages()[0] ?? await context.waitForEvent("page", { timeout: 30_000 });
+  page.setDefaultTimeout(10_000);
+  const errors = [];
+  page.on("pageerror", (e) => errors.push(String(e)));
+  page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
+  await page.locator(".home").waitFor();
+  return { browser, page, errors, exited };
+}
+
+async function quit({ page, exited, browser, errors }) {
+  await page.getByRole("button", { name: "Close", exact: true }).click().catch(() => {});
+  assert.equal(await Promise.race([exited, wait(15_000, "still running")]), 0, "closing the window quits");
+  await browser.close().catch(() => {});
+  assert.deepEqual(errors, [], "no errors in the window");
+}
+
+let shots = 0;
+const shot = (page, name) => page.screenshot({ path: join(out, `${String(++shots).padStart(2, "0")}-${name}.png`) });
+const check = (what) => console.log("ok ", what);
+const balance = (page) => page.locator(".big").innerText().then((t) => t.replace(/\s+/g, " "));
+async function until(what, ask) {
+  for (let tries = 0; tries < 100; tries++) {
+    if (await ask()) return;
+    await wait(100);
+  }
+  assert.fail(what);
+}
+
+async function add(page, amount, note, type = "Cash out") {
+  await page.keyboard.press("Control+n");
+  await page.locator("#amount").fill(amount);
+  await page.getByRole("dialog").getByRole("button", { name: type }).click();
+  await page.locator("#note").fill(note);
+  await page.getByRole("dialog").getByRole("button", { name: "Save" }).click();
+  await page.locator(".day").getByText(note).waitFor();
+}
+
+async function everyday() {
+  let app = await launch();
+  let { page } = app;
+  await add(page, "200000", "From bank", "Cash in");
+  await add(page, "12,500", "မုန့်ဟင်းခါး");
+  assert.equal(await balance(page), "187,500 MMK");
+  await page.locator(".day").getByText("မုန့်ဟင်းခါး").click();
+  await page.locator("#amount").fill("13000");
+  await page.keyboard.press("Enter");
+  await page.locator(".day").getByText("−13,000 MMK").waitFor();
+  await shot(page, "home");
+  await quit(app);
+
+  app = await launch();
+  ({ page } = app);
+  assert.equal(await balance(page), "187,000 MMK");
+  await page.locator(".day").getByText("မုန့်ဟင်းခါး").click();
+  await page.getByText("12,500 MMK").waitFor();
+  await shot(page, "edit");
+  await page.keyboard.press("Escape");
+  check("entries and their earlier amounts are still there after closing");
+
+  await page.getByRole("button", { name: "Settings" }).click();
+  await page.getByRole("button", { name: "Dark" }).click();
+  await until("the window turns dark", () => page.evaluate(() => document.documentElement.dataset.theme === "dark"));
+  await page.getByRole("button", { name: "မြန်မာ" }).click();
+  await until("the texts turn Burmese", () => page.evaluate(() => document.documentElement.lang === "my"));
+  await shot(page, "settings-burmese-dark");
+  await page.getByRole("button", { name: "English" }).click();
+  await page.getByRole("button", { name: "Light" }).click();
+  check("theme and language");
+  return app;
+}
+
+async function signInAndSync({ page }) {
+  await page.getByRole("button", { name: "Sign in with Google" }).click();
+  await page.getByText("mia@example.com").waitFor({ timeout: 60_000 });
+  await page.getByRole("button", { name: "Request access" }).click();
+  await page.getByText("Waiting for approval").waitFor({ timeout: 60_000 });
+  assert.equal(server.state.entries.size, 0, "nothing is sent before approval");
+  server.state.access = "approved";
+  await page.evaluate(() => dispatchEvent(new Event("focus")));
+  await until("the entries reach the server", () => server.entry("From bank"));
+  await page.getByText("Last synced").waitFor();
+  await shot(page, "synced");
+
+  const tea = server.entry("မုန့်ဟင်းခါး");
+  assert.deepEqual([tea.amount, tea.amountHistory.length, tea.type], [1_300_000, 1, "OUT"]);
+  server.change(tea, { uid: "from-the-phone", note: "Added on the phone", amount: 50_000, amountHistory: [] });
+  await page.getByRole("button", { name: "Sync now" }).click();
+  await page.getByRole("button", { name: "Back" }).click();
+  await page.locator(".day").getByText("Added on the phone").waitFor();
+  assert.equal(await balance(page), "186,500 MMK");
+  check("signing in, asking for access and syncing both ways");
+}
+
+/** Takes an update the way a person would, and finds everything still there in the new version. */
+async function takeUpdate({ page, exited, browser }) {
+  if (!process.env.KASHY_NEXT_SETUP) return console.log("skip the update: this run has no newer version to install");
+  await page.getByRole("button", { name: "Settings" }).first().click();
+  await page.getByRole("button", { name: "Check for updates" }).click();
+  await page.getByText("You have the latest version.").waitFor();
+  updates.release("99.0.0");
+  await page.getByRole("button", { name: "Check for updates" }).click();
+  await page.getByRole("button", { name: "Update to 99.0.0" }).click();
+  await shot(page, "update-ready");
+  await page.getByRole("button", { name: "Update now" }).click();
+  if (await Promise.race([exited.then(() => false), wait(180_000, true)])) {
+    await shot(page, "update-stuck");
+    assert.fail("the app never closed to update");
+  }
+  await browser.close().catch(() => {});
+  await wait(3_000);
+  // The installer opens the new version by itself, with the same data.
+  const next = await connect(null);
+  await next.page.locator(".day").getByText("Added on the phone").waitFor();
+  await next.page.getByRole("button", { name: "Settings" }).first().click();
+  await next.page.getByText("99.0.0").waitFor();
+  await shot(next.page, "after-the-update");
+  await next.page.getByRole("button", { name: "Close", exact: true }).click().catch(() => {});
+  await next.browser.close().catch(() => {});
+  check("an update downloads, installs and opens again as the new version, with the entries still there");
+}
+
+const app = await everyday();
+await signInAndSync(app);
+if (process.env.KASHY_NEXT_SETUP) await takeUpdate(app);
+else await quit(app);
+process.exit(0);

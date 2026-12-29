@@ -1,0 +1,10 @@
+node_modules/
+dist/
+target/
+src-tauri/gen/
+src-tauri/icons/
+e2e/out/
+.DS_Store
+
+# The key that signs updates. Never commit it.
+release-key/
