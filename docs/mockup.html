@@ -99,6 +99,9 @@ button.row:hover { background: var(--hov); } .row.on, button.row.on:hover { back
 .sw { flex: none; width: 50px; height: 30px; border-radius: 15px; background: var(--out-l); padding: 3px; transition: background .15s; } .sw::after { content: ""; display: block; width: 24px; height: 24px; border-radius: 50%; background: #FFFFFF; transition: transform .15s; }
 [aria-checked="true"] .sw { background: var(--pri); } [aria-checked="true"] .sw::after { transform: translateX(20px); background: var(--on-pri); }
 .dim { opacity: .55; }
+.ic.av { background: var(--pri); color: var(--on-pri); font-size: 16px; font-weight: 600; }
+.spin { width: 20px; height: 20px; border-radius: 50%; border: 2px solid var(--out-l); border-top-color: var(--pri); animation: turn .9s linear infinite; } @keyframes turn { to { transform: rotate(360deg); } }
+progress { width: 100%; height: 6px; accent-color: var(--pri); }
 
 .btn { min-height: 46px; border-radius: 23px; padding: 0 22px; font-weight: 600; text-align: center; display: flex; align-items: center; justify-content: center; gap: 8px; }
 .btn.f { background: var(--pri); color: var(--on-pri); } .btn.f:hover:not(:disabled) { background: color-mix(in srgb, var(--pri) 90%, var(--fg)); } .btn.f:disabled { background: var(--track); color: var(--mut); }
@@ -152,7 +155,7 @@ const NOW = '2026-12-29T10:30', LAST = '2026-12', CUR = { MMK: 'Myanmar Kyat', U
 let id = 100;
 const e = (w, at, amount, note, old = []) => ({ id: id++, w, at, amount: Math.abs(amount), type: amount > 0 ? 'IN' : 'OUT', note, old, del: null });
 const S = {
-  page: 'home', wallet: 1, period: LAST, type: 'ALL', q: '', picked: new Set(), account: 'out', sync: true, short: true, kyat: 'MMK', group: ',', my: false, lang: 'System default', theme: 'System', total: 'MMK', rate: { MMK: 1, USD: 4400, JPY: 29 }, full: false,
+  page: 'home', wallet: 1, period: LAST, type: 'ALL', q: '', picked: new Set(), account: 'on', sync: true, phase: 'idle', auto: 'DAILY', paused: false, backup: '9:00 AM', busy: false, update: false, short: true, kyat: 'MMK', group: ',', my: false, lang: 'System default', theme: 'System', total: 'MMK', rate: { MMK: 1, USD: 4400, JPY: 29 }, full: false,
   wallets: [{ id: 1, name: 'Cash', emoji: '💵', cur: 'MMK' }, { id: 2, name: 'Bank', emoji: '🏦', cur: 'MMK' }, { id: 3, name: 'Japan trip', emoji: '🗾', cur: 'JPY' }, { id: 4, name: 'Savings', emoji: '🐷', cur: 'USD' }],
   entries: [
     e(1, '2026-12-29T09:12', -3500, 'မုန့်ဟင်းခါး'), e(1, '2026-12-28T18:40', -48000, 'Groceries for the week', [{ a: 42000, t: '28 Dec, 6:40 PM' }, { a: 45500, t: '28 Dec, 7:05 PM' }]), e(1, '2026-12-28T13:05', -6500, 'Tea with Ko Zaw'),
@@ -188,18 +191,24 @@ const seg = (act, opts, cur, cls = () => '') => `<div class="seg" role="group">$
 const arrow = (x) => `<span class="ic ${x.type === 'IN' ? 'in' : 'ex'}" aria-hidden="true">${x.type === 'IN' ? '↓' : '↑'}</span>`;
 const nm = (x) => esc(x.note || (x.type === 'IN' ? 'Cash in' : 'Cash out'));
 
+const syncs = () => S.account === 'on' && S.sync;
+function statusLine() {
+  const on = syncs(), bad = S.phase === 'failed';
+  const text = !on ? (S.account === 'asked' ? 'Waiting for approval' : ['out', 'browser'].includes(S.account) ? 'Saved on this PC only' : 'Sync is off') : { idle: 'Last synced 5 min ago', waiting: 'Changes waiting to sync', syncing: 'Syncing…', synced: '✓ Synced', failed: "Couldn't sync" }[S.phase];
+  return `<div class="stat" role="status"><span class="dot ${on && !bad ? '' : 'off'}"></span><span class="g">${text}</span><button class="lk" data-a="${on ? 'syncnow' : 'go'}" data-v="prefs" title="${on ? 'Sync now (F5)' : ''}" ${S.phase === 'syncing' ? 'disabled' : ''}>${on ? (bad ? 'Retry' : 'Sync now') : ['out', 'browser'].includes(S.account) ? 'Sign in' : 'Settings'}</button></div>`;
+}
 function left() {
   const w = W(S.wallet), list = shown(), sum = (t) => list.filter((x) => x.type === t).reduce((n, x) => n + x.amount, 0), i = sum('IN'), o = sum('OUT'), net = i - o;
   const plain = !S.period && S.type === 'ALL' && !S.q, f = S.full ? money : brief, big = f(net, w.cur), at = w.cur === 'MMK' ? big.lastIndexOf(' ') : -1;
-  const on = S.account === 'on' && S.sync;
   return `<div class="top" style="position:relative"><button class="pill" style="padding:0 10px 0 6px" data-a="menu" aria-haspopup="true"><span class="ic" style="width:30px;height:30px;font-size:15px">${w.emoji}</span>${esc(w.name)}${icon('down')}</button><button class="ib" data-a="go" data-v="prefs" aria-label="Settings">${icon('gear')}</button></div>
+  ${S.update ? `<div class="card" style="margin-top:14px;flex:none"><button class="row" data-a="sheet" data-v="update"><span class="g b pri">Update to 0.2.0</span><span class="m">${icon('r')}</span></button></div>` : ''}
   <div class="bal"><h1 class="s m">${plain ? 'Balance' : pname(true) + (S.type === 'ALL' ? '' : S.type === 'IN' ? ', cash in' : ', cash out')}</h1>
   <button class="big ${net < 0 ? 'ex' : ''}" data-a="full" title="Show the full amount">${at > 0 ? `${big.slice(0, at)}<small>${big.slice(at + 1)}</small>` : big}</button>
   ${plain ? '' : `<span class="s m">Wallet balance ${brief(balance(w.id), w.cur)}</span>`}</div>
   <div class="two"><div class="tot"><span class="s m">Cash in</span><b class="in">${i ? '+' : ''}${f(i, w.cur)}</b></div><div class="tot"><span class="s m">Cash out</span><b class="ex">${o ? '−' : ''}${f(o, w.cur)}</b></div></div>
   <div class="wl"><div class="lab"><span>Wallets</span><button class="lk" data-a="go" data-v="wallets">All ${allTotal()}</button></div>
   <div class="card">${S.wallets.map((x) => `<button class="row ${x.id === w.id ? 'on' : ''}" data-a="wallet" data-v="${x.id}" aria-pressed="${x.id === w.id}"><span class="ic" ${x.id === w.id ? 'style="background:var(--card)"' : ''}>${x.emoji}</span><span class="g t b">${esc(x.name)}</span><span>${brief(balance(x.id), x.cur)}</span></button>`).join('')}</div></div>
-  <div class="stat"><span class="dot ${on ? '' : 'off'}"></span><span class="g">${on ? 'Synced just now' : S.account === 'asked' ? 'Waiting for sync approval' : S.account === 'out' ? 'Saved on this PC only' : 'Sync is off'}</span><button class="lk" data-a="${on ? 'syncnow' : 'go'}" data-v="prefs">${on ? 'Sync' : S.account === 'out' ? 'Sign in' : 'Settings'}</button></div>`;
+  ${statusLine()}`;
 }
 function tools() {
   if (S.picked.size) return `<button class="ib" data-a="unpick" aria-label="Clear selection">${icon('x')}</button><span class="g b">${S.picked.size} selected</span><button class="ib" data-a="pickall" aria-label="Select all">${icon('all')}</button><button class="ib ex" data-a="delpicked" aria-label="Delete">${icon('trash')}</button>`;
@@ -231,18 +240,18 @@ const PAGES = {
   trash: () => { const d = S.entries.filter((x) => x.del !== null); return `<div class="page"><div class="slim">${head('Recently deleted', d.length ? '<button class="lk ex" data-a="empty">Empty</button>' : '')}<p class="m" style="padding:0 8px 14px">Deleted entries stay here for 30 days, then they're removed for good.</p>${d.length ? `<div class="card">${d.map((x) => `<div class="row">${arrow(x)}<span class="g"><span class="t" style="display:block">${nm(x)}</span><span class="s m">${esc(W(x.w)?.name || '')}, ${x.del} days left</span></span><span class="b ${x.type === 'IN' ? 'in' : 'ex'}">${signed(x, W(x.w).cur)}</span><button class="lk" data-a="restore" data-v="${x.id}">Restore</button></div>`).join('')}</div>` : '<p class="none">Nothing here.</p>'}</div></div>`; },
   prefs: () => {
     const a = S.account, inn = ['in', 'asked', 'on'].includes(a);
-    const acct = a === 'out' ? `<div class="cell" style="display:grid;gap:14px"><p>Sign in to see the same wallets on your phone and PC, and to back up to Google Drive.</p><button class="btn f" data-a="signin">Sign in with Google</button></div>`
+    const acct = a === 'out' ? `<div class="cell" style="display:grid;gap:14px"><p>Sign in to see the same wallets on your phone and this PC, and to back up to Google Drive.</p><button class="btn f" data-a="signin">Sign in with Google</button></div>`
       : a === 'browser' ? `<div class="cell" style="display:grid;gap:12px"><p class="b">Finish signing in from your browser</p><p class="m">Kashy continues here when Google is done.</p><div style="display:flex;gap:8px"><button class="btn f g" data-a="signed">Pretend it's done</button><button class="btn l" data-a="signout">Cancel</button></div></div>`
-      : srow('<span class="b">Your name</span>', 'you@gmail.com', '<button class="lk" data-a="signout">Sign out</button>') + (a === 'on' ? swi('Sync between devices', S.sync ? 'Last synced just now' : 'Off on this PC', 'sync') : a === 'asked' ? srow('Sync between devices', 'Requested. Turns on once approved.', '<button class="lk" data-a="approve">Pretend it\'s approved</button>') : srow('Sync between devices', 'Each account is approved once', '<button class="lk" data-a="ask">Request access</button>'));
+      : `<div class="row"><span class="ic av" aria-hidden="true">Y</span><span class="g"><span class="b" style="display:block">Your name</span><span class="s m">you@gmail.com</span></span><button class="lk" data-a="sheet" data-v="signout">Sign out</button></div>` + (a === 'on' ? swi('Sync between devices', S.sync ? { idle: 'Last synced 5 min ago', syncing: 'Syncing…', failed: "Couldn't sync" }[S.phase] || 'Last synced just now' : 'Sync is off', 'sync') + (S.sync ? srow('Sync now', '', S.phase === 'syncing' ? '<span class="spin"></span>' : chev, 'data-a="syncnow"') : '') : a === 'asked' ? srow('Sync between devices', 'Waiting for approval. Turns on when you open the app after that.', '<button class="lk" data-a="approve">Pretend it\'s approved</button>') : srow('Sync between devices', 'Sends your Google account ID and email to the Kashy server for approval', '<button class="lk" data-a="ask">Request access</button>')) + (['on', 'asked'].includes(a) ? srow('<span class="ex">Delete account</span>', 'Removes your data from the Kashy server', chev, 'data-a="sheet" data-v="delacct"') : '');
     const pick = (t, act, o, cur) => `<div class="cell">${t}${seg(act, o, cur)}</div>`;
     return `<div class="page"><div>${head('Settings')}<div class="cols">
     <section><h2 class="sh">Account</h2><div class="card">${acct}</div></section>
-    <section><h2 class="sh">Google Drive</h2><div class="card">${srow('Back up now', inn ? 'Last backup today, 9:00 AM' : 'Sign in with Google first', chev, 'data-a="say" data-v="Backed up to Google Drive"', !inn)}${srow('Restore from Drive', '', chev, 'data-a="say" data-v="Your data already matches the backup"', !inn)}</div></section>
+    <section><h2 class="sh">Google Drive</h2><div class="card">${srow('Back up now', !inn ? 'Sign in with Google to use it' : S.busy ? 'Working…' : S.backup ? `Last backup ${S.backup === 'now' ? 'just now' : 'today at ' + S.backup}` : 'Backups go to you@gmail.com', S.busy ? '<span class="spin"></span>' : chev, 'data-a="backup"', !inn || S.busy)}${srow('Restore from Drive', '', chev, 'data-a="sheet" data-v="restore"', !inn || S.busy)}${inn ? `<div class="cell">Automatic backup${seg('auto', [['OFF', 'Off'], ['DAILY', 'Daily'], ['3', '3 days'], ['WEEKLY', 'Weekly']], S.auto)}<p class="s ${S.paused && S.auto !== 'OFF' ? 'ex' : 'm'}" style="margin-top:10px">${S.paused && S.auto !== 'OFF' ? 'Paused because Google needs you to allow access. Click Back up now to fix it.' : "While Kashy is open, on an unmetered connection and when the battery isn't low."}</p></div>` : ''}</div></section>
     <section><h2 class="sh">Data</h2><div class="card">${srow('Export data', 'Save a backup or a spreadsheet', chev, 'data-a="sheet" data-v="export"')}${srow('Import data', 'From a Kashy backup or a CSV file', chev, 'data-a="say" data-v="A Windows file picker opens here"')}${srow('Recently deleted', count(S.entries.filter((x) => x.del !== null).length, 'entry'), chev, 'data-a="go" data-v="trash"')}${srow('Wallets', count(S.wallets.length, 'wallet'), chev, 'data-a="go" data-v="wallets"')}</div></section>
     <section><h2 class="sh">Appearance</h2><div class="card">${pick('Theme', 'theme', ['System', 'Light', 'Dark'].map((x) => [x, x]), S.theme)}${pick('Language', 'lang', [['System default', 'System'], ['English', 'English'], ['my', 'မြန်မာ'], ['ja', '日本語']], S.lang)}</div></section>
     <section><h2 class="sh">Amounts</h2><div class="card"><div class="cell" style="display:flex;justify-content:space-between"><span class="m">Preview</span><span class="b">${brief(1250000, 'MMK')}</span></div>${pick('Kyat shown as', 'kyat', ['MMK', 'Ks', 'ကျပ်'].map((x) => [x, x]), S.kyat)}${pick('Digit grouping', 'group', [[',', '1,000,000'], [' ', '1 000 000'], ['.', '1.000.000']], S.group)}${swi('Short amounts', 'Totals show 1.25M instead of 1,250,000', 'short')}${swi('Myanmar digits', 'Show amounts as ၁၂၃ instead of 123', 'my')}</div></section>
     <section><h2 class="sh">Currency</h2><div class="card">${pick('Show totals in', 'total', Object.keys(CUR).map((x) => [x, x]), S.total)}${['USD', 'JPY'].map((c) => srow(CUR[c], `1 ${c} =`, `<span class="b">${digits(S.rate[c].toLocaleString('en-US'))} MMK</span>`, `data-a="rate" data-v="${c}"`)).join('')}</div></section>
-    <section><h2 class="sh">About</h2><div class="card">${srow('Version', '', '<span class="m">0.1.0</span>')}${srow('Check for updates', '', chev, 'data-a="say" data-v="Kashy is up to date"')}</div></section></div></div></div>`;
+    <section><h2 class="sh">About</h2><div class="card">${srow('Version', '', '<span class="m">0.1.0</span>')}${srow(S.update ? 'Update to 0.2.0' : 'Check for updates', '', chev, S.update ? 'data-a="sheet" data-v="update"' : 'data-a="say" data-v="You have the latest version."')}</div></section></div></div></div>`;
   },
 };
 const box = (title, body) => `<div id="layer" data-a="dismiss"><div class="sheet" role="dialog" aria-modal="true" aria-label="${esc(title)}"><div class="hd"><h2>${title}</h2><button class="ib" data-a="close" aria-label="Close">${icon('x')}</button></div>${body}</div></div>`;
@@ -259,6 +268,10 @@ const SHEETS = {
   wallet: () => { const w = sheet.id && W(sheet.id), f = sheet.f; return box(w ? 'Edit wallet' : 'New wallet', `<label class="fld">Wallet name<input id="w-name" value="${esc(f.name)}" autocomplete="off"></label><div class="fld">Icon<div class="emo">${['💵', '🏦', '🐷', '🗾', '💳', '🏠', '🎁'].map((x) => `<button data-a="emoji" data-v="${x}" class="${x === f.emoji ? 'on' : ''}" aria-pressed="${x === f.emoji}">${x}</button>`).join('')}</div></div>${w ? '<p class="s m">Currency can\'t be changed after a wallet is created.</p>' : `<div class="fld">Currency${seg('wcur', Object.keys(CUR).map((x) => [x, x]), f.cur)}</div>`}<div style="display:grid;gap:8px"><button class="btn f" data-a="savew">${w ? 'Save' : 'Create wallet'}</button>${w && S.wallets.length > 1 ? `<button class="btn l ex" data-a="askw">Delete wallet</button>` : ''}</div>`); },
   askw: () => { const w = W(sheet.id), n = live().filter((x) => x.w === w.id).length; return box(`Delete ${esc(w.name)}?`, `<p class="m">Its ${count(n, 'entry')} will be deleted too. This can't be undone.</p><div class="two"><button class="btn l" data-a="close">Cancel</button><button class="btn d" data-a="delw">Delete</button></div>`); },
   rate: () => box('Exchange rate', `<label class="fld">1 ${sheet.c} in MMK<input id="r-val" inputmode="decimal" value="${S.rate[sheet.c]}"></label><button class="btn f" data-a="saverate">Save</button>`),
+  signout: () => box('Sign out?', '<p class="m">Your wallets and entries stay on this PC. Syncing and Google Drive backup stop until you sign in again.</p><div class="two"><button class="btn l" data-a="close">Cancel</button><button class="btn d" data-a="signout">Sign out</button></div>'),
+  delacct: () => box('Delete your Kashy account?', `<p class="m">This removes your synced wallets, entries and settings from the Kashy server. What is on this PC and your phone stays.</p><div class="two"><button class="btn l" data-a="close">Cancel</button><button class="btn d" id="wait" data-a="delacct" disabled>Delete (5)</button></div>`),
+  restore: () => box('Restore from Drive', sheet.sure ? `<p class="ex">Everything on this PC that isn't in the backup is removed, and on your synced devices too. This can't be undone.</p><div class="two"><button class="btn l" data-a="close">Cancel</button><button class="btn d" data-a="restoredrive" data-v="Replaced with the backup">Replace</button></div>` : `<p class="m">Merge keeps what is on this PC and adds what is in your backup. Replace makes this PC match the backup.</p><div class="two"><button class="btn f" data-a="restoredrive" data-v="Restored. 2 added, 1 updated.">Merge</button><button class="btn d" data-a="suredrive">Replace</button></div>`),
+  update: () => box('Kashy 0.2.0 is ready', `<p class="m">Kashy closes to update, then opens again. Your entries stay as they are.</p>${sheet.done === undefined ? '' : `<div><progress max="100" value="${sheet.done}"></progress><p class="s m">Downloading… ${sheet.done}%</p></div>`}<div class="two"><button class="btn l" data-a="close" ${sheet.done === undefined ? '' : 'disabled'}>Later</button><button class="btn f" data-a="updatenow" ${sheet.done === undefined ? '' : 'disabled'}>Update now</button></div>`),
   export: () => box('Export as', `<div style="margin:0 -24px">${srow('Kashy backup (.json)', 'Wallets and entries. Restore it on this PC or a phone.', chev, 'style="padding-inline:24px" data-a="say" data-v="Saved to Downloads"')}${srow('Spreadsheet (.csv)', 'One row per entry. Opens in Excel or Google Sheets.', chev, 'style="padding-inline:24px" data-a="say" data-v="Saved to Downloads"')}</div>`),
 };
 const $ = (q) => document.querySelector(q);
@@ -268,6 +281,10 @@ function draw() {
   if (same) { if ($('.scroll')) $('.scroll').scrollTop = top; if ($('.page')) $('.page').scrollTop = pt; }
 }
 function open(s) { const back = sheet ? open.f : document.activeElement?.dataset; open.f = back; sheet = s; if (s) $('#toast').innerHTML = ''; $('#over').innerHTML = s ? SHEETS[s.k]() : ''; if (s) { ($('#f-amount') || $('#w-name') || $('#r-val') || $('.sheet button')).focus({ preventScroll: true }); check(); } else if (back?.a) document.querySelector(`#view [data-a="${back.a}"]${back.v ? `[data-v="${CSS.escape(back.v)}"]` : ''}`)?.focus(); }
+let timers = [];
+const later = (ms, run) => timers.push(setTimeout(run, ms));
+/** Delete account can only be chosen after five seconds. */
+function countdown(left) { const b = $('#wait'); if (!b) return; b.disabled = left > 0; b.textContent = left > 0 ? `Delete (${left})` : 'Delete'; if (left > 0) later(1000, () => countdown(left - 1)); }
 function check() { if (sheet?.k !== 'entry') return; const c = W(S.wallet).cur, ok = parse(sheet.f.amount, c) !== null; $('#f-save').disabled = !ok || !sheet.f.at; $('#f-err').textContent = sheet.f.amount && !ok ? (c === 'USD' ? 'Enter an amount like 12.50' : 'Enter a whole number above zero') : ''; }
 function say(t, back) { undo = back || null; $('#toast').innerHTML = `<div class="snack"><span>${esc(t)}</span>${undo ? '<button data-a="undo">Undo</button>' : ''}</div>`; clearTimeout(toastTimer); toastTimer = setTimeout(() => { $('#toast').innerHTML = ''; }, 5000); }
 const remove = (ids) => { S.entries.forEach((x) => { if (ids.includes(x.id)) x.del = 30; }); S.picked.clear(); sheet && open(null); draw(); say(ids.length > 1 ? `Deleted ${ids.length} entries` : 'Entry deleted', () => { S.entries.forEach((x) => { if (ids.includes(x.id)) x.del = null; }); draw(); }); };
@@ -288,8 +305,11 @@ const ACT = {
   neww() { $('.menu')?.remove(); open({ k: 'wallet', f: { name: '', emoji: '💵', cur: 'MMK' } }); }, editw(v) { open({ k: 'wallet', id: +v, f: { ...W(+v) } }); }, emoji(v) { sheet.f.emoji = v; open(sheet); }, wcur(v) { sheet.f.cur = v; open(sheet); },
   savew() { const f = sheet.f, name = f.name.trim(); if (!name) return $('#w-name').focus(); const w = sheet.id && W(sheet.id); if (w) Object.assign(w, { name, emoji: f.emoji }); else { S.wallets.push({ id: id, name, emoji: f.emoji, cur: f.cur }); S.wallet = id++; S.page = 'home'; S.period = ''; } open(null); draw(); say(w ? 'Wallet updated' : 'Wallet created'); },
   askw() { open({ k: 'askw', id: sheet.id }); }, delw() { const i = sheet.id; S.entries = S.entries.filter((x) => x.w !== i); S.wallets = S.wallets.filter((w) => w.id !== i); if (S.wallet === i) S.wallet = S.wallets[0].id; open(null); draw(); say('Wallet deleted'); },
-  rate(v) { open({ k: 'rate', c: v }); }, saverate() { const v = parseFloat($('#r-val').value.replace(/,/g, '')); if (!(v > 0)) return $('#r-val').focus(); S.rate[sheet.c] = v; open(null); draw(); }, sheet(v) { open({ k: v }); },
-  signin() { S.account = 'browser'; draw(); }, signed() { S.account = 'in'; draw(); say('Signed in as you@gmail.com'); }, signout() { S.account = 'out'; draw(); }, ask() { S.account = 'asked'; draw(); }, approve() { S.account = 'on'; draw(); say('Everything is synced'); }, syncnow() { say('Everything is synced'); },
+  rate(v) { open({ k: 'rate', c: v }); }, saverate() { const v = parseFloat($('#r-val').value.replace(/,/g, '')); if (!(v > 0)) return $('#r-val').focus(); S.rate[sheet.c] = v; open(null); draw(); }, sheet(v) { open({ k: v }); if (v === 'delacct') countdown(5); },
+  signin() { S.account = 'browser'; draw(); }, signed() { S.account = 'in'; draw(); say('Signed in as you@gmail.com'); }, signout() { S.account = 'out'; S.phase = 'idle'; if (sheet) open(null); draw(); }, ask() { S.account = 'asked'; draw(); }, approve() { S.account = 'on'; draw(); ACT.syncnow(); }, syncnow() { if (!syncs()) return; S.phase = 'syncing'; draw(); later(1100, () => { S.phase = 'synced'; draw(); later(1800, () => { S.phase = 'idle'; draw(); }); }); },
+  auto: set('auto'), backup() { S.busy = true; draw(); later(1300, () => { Object.assign(S, { busy: false, paused: false, backup: 'now' }); draw(); say('Backed up. 2 entries added and 1 updated from your other devices.'); }); },
+  suredrive() { open({ k: 'restore', sure: true }); }, restoredrive(v) { open(null); S.busy = true; draw(); later(1100, () => { S.busy = false; draw(); say(v); }); },
+  delacct() { open(null); S.account = 'out'; draw(); say('Account deleted'); }, updatenow() { const tick = (n) => { if (sheet?.k !== 'update') return; if (n > 100) { open(null); S.update = false; draw(); return say('Kashy closes here and opens again as 0.2.0'); } open({ k: 'update', done: n }); later(120, () => tick(n + 10)); }; tick(0); },
   say(v) { if (sheet) open(null); say(v); }, undo() { const u = undo; $('#toast').innerHTML = ''; u && u(); }, close() { sheet.k === 'hist' ? open({ ...sheet, k: 'entry' }) : open(null); }, dismiss() { ACT.close(); },
 };
 document.addEventListener('click', (ev) => {
@@ -305,6 +325,7 @@ document.addEventListener('input', (ev) => {
   if (t.id === 'q') { S.q = t.value; $('.left').innerHTML = left(); $('.scroll').innerHTML = list(); }
 });
 document.addEventListener('keydown', (ev) => {
+  if (ev.key === 'F5' && syncs()) { ev.preventDefault(); ACT.syncnow(); }
   if (ev.key === 'Escape') { if ($('.menu')) $('.menu').remove(); else if (sheet) ACT.close(); else if (S.picked.size) ACT.unpick(); }
   if (ev.key === 'Enter' && ev.target.id === 'f-amount' && !$('#f-save').disabled) ACT.save();
   if (ev.key === 'Tab' && sheet) { const f = [...document.querySelectorAll('.sheet :is(button, input, textarea):not(:disabled)')], a = f[0], z = f.at(-1); if (ev.shiftKey && document.activeElement === a) { ev.preventDefault(); z.focus(); } else if (!ev.shiftKey && document.activeElement === z) { ev.preventDefault(); a.focus(); } }
@@ -336,11 +357,27 @@ const SCENES = [
   ['Recently deleted', 'trash', 'Recently deleted', 'Kept for 30 days.', () => ACT.go('trash')],
   ['Recently deleted', 'emptied', 'Nothing deleted', 'After emptying it.', () => { S.entries = live(); ACT.go('trash'); }],
   ['Account and sync', 'signedout', 'Signed out', 'Kashy works without an account. Google Drive stays off.', () => { S.account = 'out'; ACT.go('prefs'); }],
+  ['Account and sync', 'signout', 'Sign out', 'Everything stays on this PC.', () => { S.account = 'on'; ACT.go('prefs'); ACT.sheet('signout'); }],
   ['Account and sync', 'browser', 'Signing in', 'Google opens in your browser.', () => { S.account = 'browser'; ACT.go('prefs'); }],
   ['Account and sync', 'ask', 'Request access', 'Each account is approved once before it can sync.', () => { S.account = 'in'; ACT.go('prefs'); }],
   ['Account and sync', 'asked', 'Request sent', 'Waiting for approval.', () => { S.account = 'asked'; ACT.go('prefs'); }],
-  ['Account and sync', 'synced', 'Synced', 'The same wallets as on your phone.', () => { S.account = 'on'; draw(); }],
+  ['Account and sync', 'account', 'Signed in and syncing', 'The same wallets as on your phone.', () => { S.account = 'on'; ACT.go('prefs'); }],
+  ['Account and sync', 'syncing', 'Syncing', 'Shown at the bottom left. It runs when the window opens, when you come back to it, on F5 and on closing.', () => { S.account = 'on'; S.phase = 'syncing'; draw(); }],
+  ['Account and sync', 'synced', 'Synced', 'Shown for a moment, then when it last synced.', () => { S.account = 'on'; S.phase = 'synced'; draw(); }],
+  ['Account and sync', 'waiting', 'Changes waiting', 'Something was added since the last sync.', () => { S.account = 'on'; S.phase = 'waiting'; draw(); }],
+  ['Account and sync', 'syncfail', 'Could not sync', 'It tries again by itself twice, then offers Retry.', () => { S.account = 'on'; S.phase = 'failed'; draw(); }],
+  ['Account and sync', 'delacct', 'Delete account', 'Delete can only be clicked after five seconds.', () => { S.account = 'on'; ACT.go('prefs'); ACT.sheet('delacct'); }],
   ['Account and sync', 'syncoff', 'Sync off on this PC', 'Only affects this computer.', () => { S.account = 'on'; S.sync = false; ACT.go('prefs'); }],
+  ['Google Drive', 'drive', 'Backup settings', 'Back up now, restore, and automatic backup.', () => { S.account = 'on'; ACT.go('prefs'); }],
+  ['Google Drive', 'driveoff', 'Signed out', 'Google Drive stays off until you sign in.', () => { S.account = 'out'; ACT.go('prefs'); }],
+  ['Google Drive', 'backingup', 'Backing up', 'It first adds what your other devices backed up.', () => { S.account = 'on'; S.busy = true; ACT.go('prefs'); }],
+  ['Google Drive', 'backedup', 'Backed up', 'It says what came from your other devices.', () => { Object.assign(S, { account: 'on', backup: 'now' }); ACT.go('prefs'); say('Backed up. 2 entries added and 1 updated from your other devices.'); }],
+  ['Google Drive', 'restore', 'Restore', 'Merge, or replace what is on this PC.', () => { S.account = 'on'; ACT.go('prefs'); ACT.sheet('restore'); }],
+  ['Google Drive', 'replace', 'Replace everything', 'Asks once more, because synced devices change too.', () => { S.account = 'on'; ACT.go('prefs'); ACT.suredrive(); }],
+  ['Google Drive', 'paused', 'Automatic backup paused', 'When Google needs you to allow access again.', () => { Object.assign(S, { account: 'on', paused: true }); ACT.go('prefs'); }],
+  ['Updates', 'update', 'New version', 'Shown at the top left, and in Settings.', () => { S.update = true; draw(); }],
+  ['Updates', 'updateask', 'Update now or later', 'Nothing downloads until you choose Update now.', () => { S.update = true; draw(); ACT.sheet('update'); }],
+  ['Updates', 'updating', 'Downloading', 'Kashy then closes, updates and opens again.', () => { S.update = true; draw(); open({ k: 'update', done: 60 }); }],
   ['More', 'options', 'Settings', 'The same settings as on the phone.', () => ACT.go('prefs')],
   ['More', 'export', 'Export', 'A backup to restore from, or a spreadsheet.', () => { ACT.go('prefs'); ACT.sheet('export'); }],
   ['More', 'rate', 'Exchange rate', 'You enter the rates yourself.', () => { ACT.go('prefs'); ACT.rate('USD'); }],
@@ -361,7 +398,7 @@ function frame() {
 }
 function show(key) {
   const sc = SCENES.find((x) => x[1] === key) || SCENES[0], theme = cur === 'dark' ? 'System' : S.theme;
-  Object.assign(S, JSON.parse(START), { picked: new Set(), from: '', theme: sc[6] || theme }); $('.menu')?.remove(); $('#toast').innerHTML = '';
+  Object.assign(S, JSON.parse(START), { picked: new Set(), from: '', theme: sc[6] || theme }); $('.menu')?.remove(); $('#toast').innerHTML = ''; timers.forEach(clearTimeout); timers = [];
   size = sc[5] || (cur === 'mid' || cur === 'slim' ? 'wide' : size); cur = sc[1];
   frame(); sc[4](); document.activeElement?.closest('.win') && document.activeElement.blur();
   $('#scene').value = cur; $('#capt').innerHTML = `<b>${sc[2]}.</b> ${sc[3]}`;
