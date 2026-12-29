@@ -159,8 +159,12 @@ async function signInAndSync({ page }) {
 }
 
 /** Takes an update the way a person would, and finds everything still there in the new version. */
-async function takeUpdate({ page, exited, browser }) {
+async function takeUpdate() {
   if (!process.env.KASHY_NEXT_SETUP) return console.log("skip the update: this run has no newer version to install");
+  // Where a person's data is. The installer opens the new version without any of the test's settings.
+  data = null;
+  const { page, exited, browser } = await launch();
+  await add(page, "500", "Written before the update");
   await page.getByRole("button", { name: "Settings", exact: true }).first().click();
   await page.getByRole("button", { name: "Check for updates" }).click();
   await page.getByText("You have the latest version.").waitFor();
@@ -177,7 +181,7 @@ async function takeUpdate({ page, exited, browser }) {
   await wait(3_000);
   // The installer opens the new version by itself, with the same data.
   const next = await connect(null);
-  await next.page.locator(".day").getByText("Added on the phone").waitFor();
+  await next.page.locator(".day").getByText("Written before the update").waitFor().catch(async (e) => { await shot(next.page, "after-the-update-failed"); throw e; });
   await next.page.getByRole("button", { name: "Settings", exact: true }).first().click();
   await next.page.getByText("99.0.0").waitFor();
   await shot(next.page, "after-the-update");
@@ -188,6 +192,6 @@ async function takeUpdate({ page, exited, browser }) {
 
 const app = await everyday();
 await signInAndSync(app);
-if (process.env.KASHY_NEXT_SETUP) await takeUpdate(app);
-else await quit(app);
+await quit(app);
+await takeUpdate();
 process.exit(0);
