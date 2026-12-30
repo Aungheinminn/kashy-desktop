@@ -223,7 +223,15 @@ export async function checkUpdate(): Promise<boolean> {
   return found !== null;
 }
 
+/** Notenest added or changed entries. */
+async function onInbox() {
+  await reload();
+  await refreshAccount();
+  await sync({ retries: false, visible: false });
+}
+
 export async function start() {
+  void listen("inbox-applied", () => void onInbox().catch(console.error));
   try {
     await reload();
     await refreshAccount();

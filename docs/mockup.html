@@ -78,6 +78,7 @@ button.row:hover { background: var(--hov); } .row.on, button.row.on:hover { back
 .amt { flex: none; min-width: 130px; text-align: right; font-weight: 600; }
 .ck { flex: none; width: 22px; height: 22px; border-radius: 50%; border: 2px solid var(--out-l); display: grid; place-items: center; color: transparent; }
 .on .ck { background: var(--pri); border-color: var(--pri); color: var(--on-pri); }
+.from { display: flex; align-items: center; gap: 5px; }
 .none { text-align: center; color: var(--mut); padding: 88px 16px; }
 .fab { position: absolute; right: 32px; bottom: 28px; height: 56px; padding: 0 24px 0 18px; border-radius: 28px; background: var(--pri); color: var(--on-pri); font-weight: 600; font-size: 16px; display: flex; align-items: center; gap: 10px; box-shadow: 0 10px 24px -8px rgba(20, 40, 10, .5); transition: transform .15s; }
 .fab:hover { transform: translateY(-2px); }
@@ -146,7 +147,7 @@ progress { width: 100%; height: 6px; accent-color: var(--pri); }
 </div>
 
 <script>
-const PATHS = { plus: 'M12 5v14M5 12h14', x: 'M6 6l12 12M18 6 6 18', back: 'M19 12H5M11 6l-6 6 6 6', l: 'M14 6l-6 6 6 6', r: 'M10 6l6 6-6 6', down: 'M7 10l5 5 5-5', cal: 'M5 6h14v14H5zM5 10h14M9 3v4M15 3v4', find: 'M16 16l4 4M17 11a6 6 0 1 1-12 0 6 6 0 0 1 12 0z', trash: 'M5 7h14M10 4h4M7 7l1 13h8l1-13', ok: 'M6 12.500l4 4 8-9', all: 'M4 12l4 4 7-9M12 15l1 1 7-9', hist: 'M4 12a8 8 0 1 0 3-6.200M4 4v4h4M12 8v4l3 2', gear: 'M4 7h9M17 7h3M4 17h3M11 17h9M17 7a2 2 0 1 1-4 0 2 2 0 0 1 4 0zM11 17a2 2 0 1 1-4 0 2 2 0 0 1 4 0z' };
+const PATHS = { plus: 'M12 5v14M5 12h14', x: 'M6 6l12 12M18 6 6 18', back: 'M19 12H5M11 6l-6 6 6 6', l: 'M14 6l-6 6 6 6', r: 'M10 6l6 6-6 6', down: 'M7 10l5 5 5-5', cal: 'M5 6h14v14H5zM5 10h14M9 3v4M15 3v4', find: 'M16 16l4 4M17 11a6 6 0 1 1-12 0 6 6 0 0 1 12 0z', note: 'M6 4h12v16H6zM9.500 9h5M9.500 13h5', trash: 'M5 7h14M10 4h4M7 7l1 13h8l1-13', ok: 'M6 12.500l4 4 8-9', all: 'M4 12l4 4 7-9M12 15l1 1 7-9', hist: 'M4 12a8 8 0 1 0 3-6.200M4 4v4h4M12 8v4l3 2', gear: 'M4 7h9M17 7h3M4 17h3M11 17h9M17 7a2 2 0 1 1-4 0 2 2 0 0 1 4 0zM11 17a2 2 0 1 1-4 0 2 2 0 0 1 4 0z' };
 const icon = (n, s = 20) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${PATHS[n]}"/></svg>`;
 const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 const MON = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
@@ -225,7 +226,7 @@ function list() {
     if (xm !== m) html += `<h2 class="mon">${MON[+xm.slice(5) - 1]} ${xm.slice(0, 4)}</h2>`;
     if (xd !== d) html += '<div class="card day">';
     const on = S.picked.has(x.id);
-    html += `<button class="row ${on ? 'on' : ''}" data-a="entry" data-v="${x.id}" ${S.picked.size ? `aria-pressed="${on}"` : ''}>${S.picked.size ? `<span class="ck">${icon('ok', 14)}</span>` : ''}${arrow(x)}<span class="g"><span class="t" style="display:block">${nm(x)}</span><span class="s m wtime">${day(x.at)}, ${time(x.at)}</span></span><span class="when s m">${d === xd ? '' : day(x.at) + ', '}${time(x.at)}</span><span class="amt ${x.type === 'IN' ? 'in' : 'ex'}">${signed(x, w.cur)}</span></button>`;
+    html += `<button class="row ${on ? 'on' : ''}" data-a="entry" data-v="${x.id}" ${S.picked.size ? `aria-pressed="${on}"` : ''}>${S.picked.size ? `<span class="ck">${icon('ok', 14)}</span>` : ''}${arrow(x)}<span class="g"><span class="t" style="display:block">${nm(x)}</span>${x.from ? `<span class="s m from">${icon('note', 14)}<span class="t">${esc(x.from)}</span></span>` : ''}<span class="s m wtime">${day(x.at)}, ${time(x.at)}</span></span><span class="when s m">${d === xd ? '' : day(x.at) + ', '}${time(x.at)}</span><span class="amt ${x.type === 'IN' ? 'in' : 'ex'}">${signed(x, w.cur)}</span></button>`;
     m = xm; d = xd;
   });
   return rows.length ? html + '</div>' : `<p class="none">${S.q || S.type !== 'ALL' ? 'No entries match these filters.' : 'No entries here yet. Add one to record cash in or out.'}</p>`;
@@ -260,7 +261,7 @@ const SHEETS = {
     return box(x ? 'Edit entry' : 'New entry', `${seg('ftype', [['IN', 'Cash in'], ['OUT', 'Cash out']], f.type, (v) => (v === 'IN' ? 'in' : 'ex'))}
     <div><label class="amount"><input id="f-amount" inputmode="decimal" autocomplete="off" placeholder="0" aria-label="Amount in ${w.cur}" value="${esc(f.amount)}"></label><p class="s m" style="text-align:center">${w.cur === 'MMK' ? S.kyat : w.cur} in ${esc(w.name)}</p></div><p class="err" id="f-err"></p>
     ${x && x.old.length ? `<button class="was" data-a="hist">${icon('hist')}<span class="m">Was</span><s class="g">${money(x.old.at(-1).a, w.cur)}</s><span class="badge">${count(x.old.length, 'edit')}</span>${icon('r')}</button>` : ''}
-    <label class="fld">Note<textarea id="f-note" rows="2">${esc(f.note)}</textarea></label><label class="fld">Date<input id="f-at" type="datetime-local" max="2026-12-29T23:59" value="${f.at}"></label>
+    <label class="fld">Note<textarea id="f-note" rows="2">${esc(f.note)}</textarea></label><label class="fld">Date<input id="f-at" type="datetime-local" max="2026-12-29T23:59" value="${f.at}"></label>${x?.from ? `<p class="m from">${icon('note', 18)}<span class="g t">From note: ${esc(x.from)}</span></p>` : ''}
     <div style="display:grid;gap:8px"><button class="btn f" id="f-save" data-a="save">Save</button>${x ? '<button class="btn l ex" data-a="del">Delete</button>' : ''}</div>`); },
   hist: () => { const x = S.entries.find((y) => y.id === sheet.id), c = W(x.w).cur; const all = [{ a: x.amount, l: 'Current' }, ...[...x.old].reverse().map((o, i, r) => ({ a: o.a, l: (i === r.length - 1 ? 'Original, ' : 'Earlier, ') + o.t }))];
     return box('Amount history', `<p class="m" style="margin-top:-12px">Choose an amount to put it back in the form.</p><div style="margin:0 -24px">${all.map((o) => `<button class="row" style="padding-inline:24px" data-a="usehist" data-v="${o.a}"><span class="g"><span class="b" style="display:block">${money(o.a, c)}</span><span class="s m">${o.l}</span></span>${chev}</button>`).join('')}</div>`); },
@@ -332,6 +333,10 @@ document.addEventListener('keydown', (ev) => {
 });
 const row = (t) => S.entries.find((x) => x.note === t).id;
 const edit = (t) => ACT.entry(row(t), {});
+const trip = (from) => {
+  S.entries.push(...[['10:21', -80000, 'Hotel'], ['10:20', -40000, 'Bus'], ['10:18', -15000, 'Food']].map(([t, amount, note]) => ({ ...e(1, '2026-12-29T' + t, amount, note), from })), e(1, '2026-12-29T09:40', -10000, 'Phone bill'));
+  draw();
+};
 /* [group, key, name, what to notice, setup, window size, theme] */
 const SCENES = [
   ['Entries', 'home', 'Home', 'The phone\'s home screen opened out: balance and wallets on the left, entries on the right.', () => {}],
@@ -347,6 +352,9 @@ const SCENES = [
   ['Entries', 'nores', 'No results', 'Nothing matches the search.', () => { S.q = 'holiday'; draw(); }],
   ['Entries', 'select', 'Select several', 'Right-click or Ctrl+click an entry, then click others.', () => { S.picked = new Set([row('Dinner'), row('Taxi')]); draw(); }],
   ['Entries', 'undo', 'Undo a delete', 'Deleted entries can be brought back straight away.', () => remove([row('Taxi')])],
+  ['From Notenest', 'fromnote', 'Entries from a note', 'Paid items added from a Notenest note are ordinary entries and count in every total. The note\'s name is underneath, and stays if the note is deleted. No Kashy window opens when they are added.', () => trip('Bagan trip')],
+  ['From Notenest', 'fromnoteedit', 'Entry from a note', 'It says which note it came from. Edit or delete it like any other entry. Kashy never shows the note\'s budget or checklist.', () => { trip('Bagan trip'); edit('Food'); }],
+  ['From Notenest', 'fromnotelocked', 'After the note is locked', 'Locking the note in Notenest removes its name here. The entries and totals stay.', () => trip('')],
   ['Wallets', 'bank', 'Another wallet', 'Click a wallet on the left, or use the button above the balance.', () => ACT.wallet(2)],
   ['Wallets', 'switch', 'Wallet menu', 'The same menu as on the phone.', () => ACT.menu()],
   ['Wallets', 'dollars', 'A dollar wallet', 'Each wallet keeps its own currency.', () => { S.period = ''; ACT.wallet(4); }],

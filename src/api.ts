@@ -5,7 +5,7 @@ export type EntryType = "IN" | "OUT";
 /** Amounts are hundredths in every currency, as in the Android app. */
 export interface Wallet { id: number; name: string; emoji: string; currency: Currency }
 export interface AmountChange { amount: number; changedAt: number }
-export interface Entry { id: number; walletId: number; type: EntryType; amount: number; note: string; timestamp: number; history: AmountChange[]; deletedAt: number | null }
+export interface Entry { id: number; walletId: number; type: EntryType; amount: number; note: string; timestamp: number; history: AmountChange[]; deletedAt: number | null; /** The Notenest note it was added from, or empty. */ noteTitle: string }
 export interface NewEntry { id: number | null; walletId: number; type: EntryType; amount: number; note: string; timestamp: number }
 export type Settings = Partial<Record<string, unknown>>;
 export interface Snapshot { wallets: Wallet[]; entries: Entry[]; settings: Settings }

@@ -61,6 +61,7 @@ function EntrySheet({ entry, wallet }: { entry: Entry | null; wallet: Wallet }) 
         )}
         <label className="fld">{t("note")}<textarea id="note" rows={2} value={note} onChange={(e) => setNote(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && e.ctrlKey) void save(); }} /></label>
         <label className="fld">{t("date")}<input id="date" type="datetime-local" max={toField(Date.now()).slice(0, 10) + "T23:59"} value={at} onChange={(e) => setAt(e.target.value)} /></label>
+        {entry?.noteTitle && <p className="m from"><Icon name="note" size={18} /><span className="g t">{t("from_note", entry.noteTitle)}</span></p>}
         <div style={{ display: "grid", gap: 8 }}>
           <button type="submit" className="btn f" disabled={!ready}>{t("save")}</button>
           {entry && <button type="button" className="btn l ex" onClick={() => { closeDialog(); void deleteEntries([entry.id]); }}>{t("delete")}</button>}

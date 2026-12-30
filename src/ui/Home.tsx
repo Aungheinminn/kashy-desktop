@@ -5,7 +5,7 @@ import { t } from "../i18n";
 import { convert, formatEntry, formatMoney, formatTotal } from "../money";
 import { balances, canSync, closeDialog, deleteEntries, go, openDialog, ratesOf, selectWallet, shownEntries, styleOf, sync, totalCurrencyOf, useStore, walletOf } from "../store";
 import { openEntry } from "./EntrySheet";
-import { Chevron, Icon, Segments, Sheet, useTick } from "./parts";
+import { Chevron, FromNote, Icon, Segments, Sheet, useTick } from "./parts";
 import { askUpdate } from "./Update";
 import { openWallet } from "./Wallets";
 
@@ -203,7 +203,7 @@ function List({ entries }: { entries: Entry[] }) {
                     onClick={(ev) => (picking || ev.ctrlKey ? toggle(e.id) : openEntry(e, wallet))} onContextMenu={(ev) => { ev.preventDefault(); toggle(e.id); }}>
                     {picking && <span className="ck"><Icon name="ok" size={14} /></span>}
                     <Arrow type={e.type} />
-                    <span className="g"><span className="t" style={{ display: "block" }}>{nameOf(e)}</span><span className="s m wtime">{dayName(e.timestamp)}, {time}</span></span>
+                    <span className="g"><span className="t" style={{ display: "block" }}>{nameOf(e)}</span><FromNote title={e.noteTitle} /><span className="s m wtime">{dayName(e.timestamp)}, {time}</span></span>
                     <span className="when s m">{n === 0 && `${dayName(e.timestamp)}, `}{time}</span>
                     <span className={`amt ${e.type === "IN" ? "in" : "ex"}`}>{formatEntry(e.amount, e.type, wallet.currency, style)}</span>
                   </button>

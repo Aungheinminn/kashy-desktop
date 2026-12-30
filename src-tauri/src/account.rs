@@ -1,10 +1,11 @@
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::Mutex;
+use std::sync::{mpsc, Mutex};
+use std::time::Duration;
 
 use kashy_core::{self as core, Db, Result as StoreResult, Store, SyncAccess, SyncError, SyncInfo, SyncOutcome, SyncRequestResult};
 use kashy_net::{GoogleClient, GoogleError, HttpServer, Page, SignedIn};
 use serde::{Deserialize, Serialize};
-use tauri::{AppHandle, State};
+use tauri::{AppHandle, Manager, State};
 use tauri_plugin_opener::OpenerExt;
 
 use crate::drive::Backups;
@@ -204,7 +205,28 @@ pub fn stop_sync(online: State<'_, Online>) {
 /// One attempt. Answers "stopped" when another is still running.
 #[tauri::command(async)]
 pub fn sync(data: State<'_, Data>, online: State<'_, Online>) -> SyncOutcome {
+    attempt(&data, &online)
+}
+
+/// One attempt, called off when it takes longer than `limit`. None when this PC doesn't sync.
+pub fn sync_within(app: &AppHandle, limit: Duration) -> Option<SyncOutcome> {
+    if !db(&app.state::<Data>()).run(|s| s.sync_is_on()).unwrap_or(false) {
+        return None;
+    }
+    let (done, waiting) = mpsc::channel();
+    let handle = app.clone();
+    std::thread::spawn(move || {
+        let _ = done.send(attempt(&handle.state::<Data>(), &handle.state::<Online>()));
+    });
+    let outcome = waiting.recv_timeout(limit);
+    if outcome.is_err() {
+        app.state::<Online>().stop_sync();
+    }
+    Some(outcome.unwrap_or(SyncOutcome::Stopped))
+}
+
+fn attempt(data: &Data, online: &Online) -> SyncOutcome {
     let Some(server) = &online.server else { return SyncOutcome::Off };
     let Ok(_running) = online.syncing.try_lock() else { return SyncOutcome::Stopped };
-    core::run_sync(&AppDb::until(&data, &online.sync_generation), server)
+    core::run_sync(&AppDb::until(data, &online.sync_generation), server)
 }

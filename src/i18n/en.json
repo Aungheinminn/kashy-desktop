@@ -106,6 +106,7 @@
   "export_json_hint": "Wallets and entries. Restore it on this PC or a phone.",
   "exported_entries_one": "Exported %d entry",
   "exported_entries_other": "Exported %d entries",
+  "from_note": "From note: %1$s",
   "google_drive": "Google Drive",
   "history_current": "Current",
   "history_earlier": "Earlier",

@@ -2,6 +2,7 @@
 import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { createServer as createSecureServer } from "node:https";
+import { setTimeout as wait } from "node:timers/promises";
 import { gunzipSync } from "node:zlib";
 
 const json = (res, status, body) => {
@@ -10,7 +11,7 @@ const json = (res, status, body) => {
 };
 
 export async function startServer() {
-  const state = { access: null, seq: 0, wallets: new Map(), entries: new Map(), deleted: new Map(), settings: null, drive: new Map(), driveScopes: "" };
+  const state = { access: null, seq: 0, wallets: new Map(), entries: new Map(), deleted: new Map(), settings: null, drive: new Map(), driveScopes: "", syncTakes: 0 };
   const DRIVE_SCOPES = "https://www.googleapis.com/auth/drive.appdata https://www.googleapis.com/auth/drive.file";
   let nextFile = 0;
   let nonce = "";
@@ -105,6 +106,7 @@ export async function startServer() {
       case "GET /api/me": return signedIn ? json(res, 200, user()) : json(res, 401, { error: "unauthorized" });
       case "POST /api/sync":
         if (!signedIn) return json(res, 401, { error: "unauthorized" });
+        await wait(state.syncTakes);
         return state.access === "approved" ? json(res, 200, sync(JSON.parse(body))) : json(res, 403, { error: "sync_not_allowed" });
       default: return json(res, 404, { error: "not_found" });
     }

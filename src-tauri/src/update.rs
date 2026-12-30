@@ -6,6 +6,8 @@ use tauri::{AppHandle, Emitter, State};
 use tauri_plugin_updater::{Update, UpdaterExt};
 use url::Url;
 
+use crate::inbox;
+
 /// For the download too, so a slow connection still gets through.
 const TIMEOUT: Duration = Duration::from_secs(5 * 60);
 
@@ -26,7 +28,7 @@ fn test_endpoint() -> Option<Url> {
 
 #[tauri::command]
 pub async fn check_update(app: AppHandle, updates: State<'_, Updates>) -> Result<Option<Available>, String> {
-    let mut builder = app.updater_builder().timeout(TIMEOUT);
+    let mut builder = app.updater_builder().timeout(TIMEOUT).installer_arg(inbox::WINDOW);
     if let Some(url) = test_endpoint() {
         builder = builder.endpoints(vec![url]).map_err(|e| e.to_string())?;
     }

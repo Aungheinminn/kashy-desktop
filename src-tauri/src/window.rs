@@ -1,11 +1,18 @@
-use tauri::{PhysicalPosition, PhysicalSize, WebviewWindow};
+use tauri::{AppHandle, PhysicalPosition, PhysicalSize, WebviewWindow, WebviewWindowBuilder};
 
 /// How much of the screen the window may take, both ways at once, before maximizing it no longer looks like anything.
 const NEARLY_ALL: f64 = 0.9;
 const SMALLER: f64 = 0.8;
 
+/// The window isn't made at startup, since Kashy also runs without one. On Windows this never returns when called from
+/// an event handler, so it needs a thread of its own there.
+pub fn open(app: &AppHandle) -> tauri::Result<()> {
+    let config = app.config().app.windows.first().ok_or(tauri::Error::WindowNotFound)?;
+    show(&WebviewWindowBuilder::from_config(app, config)?.build()?)
+}
+
 /// Shows the window, which starts hidden, once restoring it from maximized leads to a place and size worth having.
-pub fn show(window: &WebviewWindow) -> tauri::Result<()> {
+fn show(window: &WebviewWindow) -> tauri::Result<()> {
     let maximized = window.is_maximized()?;
     if maximized {
         // Its size and place can only be read and changed while it isn't.

@@ -106,6 +106,7 @@
   "export_json_hint": "ပိုက်ဆံအိတ်များနှင့် စာရင်းများ။ ဤကွန်ပျူတာ သို့မဟုတ် ဖုန်းတွင် ပြန်ယူနိုင်သည်။",
   "exported_entries_one": "စာရင်း %d ခု ထုတ်ယူပြီးပါပြီ",
   "exported_entries_other": "စာရင်း %d ခု ထုတ်ယူပြီးပါပြီ",
+  "from_note": "မှတ်စုမှ: %1$s",
   "google_drive": "Google Drive",
   "history_current": "လက်ရှိ",
   "history_earlier": "ယခင်",
