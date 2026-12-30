@@ -178,6 +178,7 @@ async function onOpened() {
 const FOCUS_SYNC_MS = 60_000;
 /** Going back and forth between windows shouldn't sync each time. */
 function onFocus() {
+  checkUpdateQuietly();
   if (Date.now() - (get().account?.sync.lastSyncAt ?? 0) > FOCUS_SYNC_MS) void onOpened();
 }
 
@@ -217,10 +218,19 @@ async function autoBackup() {
   await refreshAccount();
 }
 
+const UPDATE_CHECK_MS = 60 * 60_000;
+let updateCheckedAt = 0;
+
 export async function checkUpdate(): Promise<boolean> {
   const found = await api.checkUpdate();
+  updateCheckedAt = Date.now();
   set({ update: found?.version ?? null });
   return found !== null;
+}
+
+/** On opening and on coming back, since the window can stay open for days. One that failed is tried again next time. */
+function checkUpdateQuietly() {
+  if (Date.now() - updateCheckedAt > UPDATE_CHECK_MS) checkUpdate().catch((e) => console.warn("Couldn't check for updates", e));
 }
 
 export async function start() {
@@ -234,7 +244,7 @@ export async function start() {
   addEventListener("languagechange", () => void reload());
   addEventListener("focus", onFocus);
   addEventListener("blur", () => void sync({ retries: false, visible: false }));
-  checkUpdate().catch((e) => console.warn("Couldn't check for updates", e));
+  checkUpdateQuietly();
   void listen("drive-browser", () => { if (get().driveBusy) set({ driveBusy: "browser" }); });
   // The first check waits a little, so starting the app stays quick.
   setTimeout(() => void autoBackup(), 60_000);
