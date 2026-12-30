@@ -46,7 +46,6 @@ function Left() {
   const wallet = walletOf(s);
   const style = styleOf(s);
   const all = balances(s);
-  const total = useTotal();
   const { totalIn, totalOut } = useMemo(() => {
     const sum = (type: EntryType) => shownEntries(s).reduce((n, e) => n + (e.type === type ? e.amount : 0), 0);
     return { totalIn: sum("IN"), totalOut: sum("OUT") };
@@ -89,22 +88,12 @@ function Left() {
       {s.update && <div className="card" style={{ marginTop: 14, flex: "none" }}><button type="button" className="row" onClick={() => askUpdate(s.update!)}><span className="g b pri">{t("update_to", s.update)}</span><Chevron /></button></div>}
       <div className="bal">
         <h1 className="s m">{label}</h1>
-        <button type="button" className={`big${net < 0 ? " ex" : ""}`} onClick={() => setFull(!full)}>{cut > 0 ? <>{big.slice(0, cut)}{" "}<small>{big.slice(cut + 1)}</small></> : big}</button>
+        <button type="button" className={`big${net > 0 ? " in" : net < 0 ? " ex" : ""}`} onClick={() => setFull(!full)}>{cut > 0 ? <>{big.slice(0, cut)}{" "}<small>{big.slice(cut + 1)}</small></> : big}</button>
         {!plain && <span className="s m">{t("wallet_balance", show(all.get(wallet.id) ?? 0, wallet.currency, style))}</span>}
       </div>
       <div className="two">
         <div className="tot"><span className="s m">{t("cash_in")}</span><b className="in">{totalIn ? "+" : ""}{show(totalIn, wallet.currency, style)}</b></div>
         <div className="tot"><span className="s m">{t("cash_out")}</span><b className="ex">{totalOut ? "−" : ""}{show(totalOut, wallet.currency, style)}</b></div>
-      </div>
-      <div className="wl">
-        <div className="lab"><span>{t("wallets")}</span><button type="button" className="lk" onClick={() => go("wallets")}>{t("all")} {total}</button></div>
-        <div className="card">
-          {s.wallets.map((w) => (
-            <button key={w.id} type="button" className={`row${w.id === wallet.id ? " on" : ""}`} aria-pressed={w.id === wallet.id} onClick={() => selectWallet(w.id)}>
-              <span className="ic" style={w.id === wallet.id ? { background: "var(--card)" } : undefined}>{w.emoji}</span><span className="g t b">{w.name}</span><span>{formatTotal(all.get(w.id) ?? 0, w.currency, style)}</span>
-            </button>
-          ))}
-        </div>
       </div>
       <SyncLine />
     </div>
@@ -226,7 +215,7 @@ export function Home() {
       <div className="right">
         <Tools entries={entries} />
         <List entries={entries} />
-        {!s.picked.length && <button type="button" className="fab" onClick={() => openEntry(null, walletOf(s))}><Icon name="plus" size={24} />{t("add_entry")}</button>}
+        {!s.picked.length && <button type="button" className="fab" aria-label={t("add_entry")} title={`${t("add_entry")} (Ctrl+N)`} onClick={() => openEntry(null, walletOf(s))}><Icon name="plus" size={22} /></button>}
       </div>
     </div>
   );
