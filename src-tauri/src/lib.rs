@@ -9,7 +9,7 @@ use std::path::PathBuf;
 use std::sync::Mutex;
 
 use kashy_core::Store;
-use tauri::Manager;
+use tauri::{Manager, WindowEvent};
 use tauri_plugin_window_state::StateFlags;
 
 /// The store, or why it couldn't be opened, so the window can say so instead of the app dying silently.
@@ -51,6 +51,16 @@ pub fn run() {
             app.manage(drive::Backups::default());
             app.manage(update::Updates::default());
             Ok(())
+        })
+        .on_window_event(|window, event| {
+            // Focus too, since a screen of another size can have the same scale.
+            if let WindowEvent::Focused(true) | WindowEvent::ScaleFactorChanged { .. } = event {
+                if let Some(window) = window.app_handle().get_webview_window(window.label()) {
+                    if let Err(e) = window::zoom(&window) {
+                        eprintln!("Couldn't set the zoom: {e}");
+                    }
+                }
+            }
         })
         .invoke_handler(tauri::generate_handler![
             commands::snapshot,

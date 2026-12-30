@@ -3,6 +3,10 @@ use tauri::{PhysicalPosition, PhysicalSize, WebviewWindow};
 /// How much of the screen the window may take, both ways at once, before maximizing it no longer looks like anything.
 const NEARLY_ALL: f64 = 0.9;
 const SMALLER: f64 = 0.8;
+/// The height, in scaled units, that shows the mockup's 800 with some room around it.
+const ROOMY: f64 = 900.0;
+/// Any smaller and the 13px text gets hard to read.
+const SMALLEST_ZOOM: f64 = 0.8;
 
 /// Shows the window, which starts hidden, once restoring it from maximized leads to a place and size worth having.
 pub fn show(window: &WebviewWindow) -> tauri::Result<()> {
@@ -12,11 +16,19 @@ pub fn show(window: &WebviewWindow) -> tauri::Result<()> {
         window.unmaximize()?;
     }
     fit(window, maximized)?;
+    zoom(window)?;
     window.show()?;
     if maximized {
         window.maximize()?;
     }
     window.set_focus()
+}
+
+/// Laptops often run Windows at 125% or 150%, which leaves too little room for everything at its full size.
+pub fn zoom(window: &WebviewWindow) -> tauri::Result<()> {
+    let Some(monitor) = window.current_monitor()?.or(window.primary_monitor()?) else { return Ok(()) };
+    let height = f64::from(monitor.work_area().size.height) / monitor.scale_factor();
+    window.set_zoom((height / ROOMY).clamp(SMALLEST_ZOOM, 1.0))
 }
 
 fn fit(window: &WebviewWindow, was_maximized: bool) -> tauri::Result<()> {
