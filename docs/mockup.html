@@ -2,7 +2,7 @@
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&family=Noto+Sans+Myanmar:wght@400;500;600;700&display=swap">
 <style>
-/* Page: a working app window under a screen picker, then a list of every screen. In the window: the phone's home screen opened out into two panes, balance and wallets on the left, entries on the right. */
+/* Page: a working app window under a screen picker, then a list of every screen. In the window: the phone's home screen opened out into two panes, balance on the left, entries on the right. */
 :root {
   --pg: #E4E8DF; --pg-l: #CDD4C6; --pg-m: #535B4E;
   --bg: #F0F0F2; --card: #FFFFFF; --fg: #1A1C19; --mut: #5F6368; --line: #ECECEF; --out-l: #C4C7C0; --track: #E2E3E6; --sel: #D6E8C6;
@@ -57,10 +57,10 @@ svg { display: block; flex: none; }
 .bal { text-align: center; padding: 28px 0 20px; display: grid; justify-items: center; gap: 2px; }
 .big { font-size: 44px; line-height: 1.15; font-weight: 700; letter-spacing: -.025em; border-radius: 12px; padding: 0 8px; }
 .big small { font-size: 20px; font-weight: 600; letter-spacing: 0; color: var(--mut); margin-left: 7px; }
+.home .big { font-size: 26px; letter-spacing: -.015em; } .home .big small { font-size: 14px; color: inherit; }
 .two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
 .tot { border-radius: 20px; background: var(--card); box-shadow: var(--lift); padding: 14px 16px; }
 .tot b { display: block; font-size: 18px; font-weight: 600; margin-top: 2px; }
-.lab { display: flex; align-items: center; justify-content: space-between; min-height: 40px; padding: 0 4px 0 6px; margin-top: 20px; font-size: 14px; font-weight: 600; }
 .lk { color: var(--pri); font-weight: 600; height: 36px; padding: 0 12px; border-radius: 18px; white-space: nowrap; } .lk:hover:not(:disabled) { background: var(--hov); } .lk:disabled { opacity: .45; }
 .card { border-radius: 20px; background: var(--card); box-shadow: var(--lift); overflow: hidden; }
 .row { width: 100%; display: flex; align-items: center; gap: 14px; padding: 11px 16px; min-height: 62px; transition: background .12s; }
@@ -80,7 +80,7 @@ button.row:hover { background: var(--hov); } .row.on, button.row.on:hover { back
 .on .ck { background: var(--pri); border-color: var(--pri); color: var(--on-pri); }
 .from { display: flex; align-items: center; gap: 5px; }
 .none { text-align: center; color: var(--mut); padding: 88px 16px; }
-.fab { position: absolute; right: 32px; bottom: 28px; height: 56px; padding: 0 24px 0 18px; border-radius: 28px; background: var(--pri); color: var(--on-pri); font-weight: 600; font-size: 16px; display: flex; align-items: center; gap: 10px; box-shadow: 0 10px 24px -8px rgba(20, 40, 10, .5); transition: transform .15s; }
+.fab { position: absolute; right: 32px; bottom: 28px; width: 48px; height: 48px; border-radius: 50%; background: var(--pri); color: var(--on-pri); display: grid; place-items: center; box-shadow: 0 10px 24px -8px rgba(20, 40, 10, .5); transition: transform .15s; }
 .fab:hover { transform: translateY(-2px); }
 .find { flex: 1 1 150px; min-width: 0; max-width: 280px; margin-left: auto; height: 40px; border-radius: 20px; background: var(--card); box-shadow: var(--lift); display: flex; align-items: center; gap: 8px; padding: 0 16px; color: var(--mut); }
 .find input { flex: 1; width: 0; min-width: 0; border: 0; background: none; outline: 0; color: var(--fg); } .find:focus-within { outline: 2px solid var(--pri); }
@@ -125,7 +125,7 @@ progress { width: 100%; height: 6px; accent-color: var(--pri); }
 .snack { position: absolute; z-index: 30; left: 50%; bottom: 28px; transform: translateX(-50%); background: var(--snack); color: var(--snack-fg); border-radius: 26px; min-height: 52px; padding: 0 10px 0 22px; display: flex; align-items: center; gap: 10px; box-shadow: var(--pop); max-width: calc(100% - 32px); } .snack button { color: var(--snack-a); font-weight: 600; height: 40px; padding: 0 12px; } .snack span { padding-right: 12px; }
 
 @container (max-width: 860px) {
-  .home { display: block; overflow-y: auto; } .left { overflow: visible; padding: 8px 16px 0; } .right { display: block; position: static; } .stat, .wl { display: none; } .bal { padding-top: 16px; }
+  .home { display: block; overflow-y: auto; } .left { overflow: visible; padding: 8px 16px 0; } .right { display: block; position: static; } .stat { display: none; } .bal { padding-top: 16px; }
   .scroll { overflow: visible; padding: 0 16px 104px; } .tools { padding: 14px 16px 8px; } .find { max-width: none; flex-basis: 100%; } .page { padding-inline: 16px; } .fab { right: 20px; } .when { display: none; } .amt { min-width: 0; } .cap { display: none; }
 }
 @container (min-width: 861px) { .wtime { display: none; } }
@@ -204,11 +204,9 @@ function left() {
   return `<div class="top" style="position:relative"><button class="pill" style="padding:0 10px 0 6px" data-a="menu" aria-haspopup="true"><span class="ic" style="width:30px;height:30px;font-size:15px">${w.emoji}</span>${esc(w.name)}${icon('down')}</button><button class="ib" data-a="go" data-v="prefs" aria-label="Settings">${icon('gear')}</button></div>
   ${S.update ? `<div class="card" style="margin-top:14px;flex:none"><button class="row" data-a="sheet" data-v="update"><span class="g b pri">Update to 0.2.0</span><span class="m">${icon('r')}</span></button></div>` : ''}
   <div class="bal"><h1 class="s m">${plain ? 'Balance' : pname(true) + (S.type === 'ALL' ? '' : S.type === 'IN' ? ', cash in' : ', cash out')}</h1>
-  <button class="big ${net < 0 ? 'ex' : ''}" data-a="full" title="Show the full amount">${at > 0 ? `${big.slice(0, at)}<small>${big.slice(at + 1)}</small>` : big}</button>
+  <button class="big ${net > 0 ? 'in' : net < 0 ? 'ex' : ''}" data-a="full" title="Show the full amount">${at > 0 ? `${big.slice(0, at)}<small>${big.slice(at + 1)}</small>` : big}</button>
   ${plain ? '' : `<span class="s m">Wallet balance ${brief(balance(w.id), w.cur)}</span>`}</div>
   <div class="two"><div class="tot"><span class="s m">Cash in</span><b class="in">${i ? '+' : ''}${f(i, w.cur)}</b></div><div class="tot"><span class="s m">Cash out</span><b class="ex">${o ? '−' : ''}${f(o, w.cur)}</b></div></div>
-  <div class="wl"><div class="lab"><span>Wallets</span><button class="lk" data-a="go" data-v="wallets">All ${allTotal()}</button></div>
-  <div class="card">${S.wallets.map((x) => `<button class="row ${x.id === w.id ? 'on' : ''}" data-a="wallet" data-v="${x.id}" aria-pressed="${x.id === w.id}"><span class="ic" ${x.id === w.id ? 'style="background:var(--card)"' : ''}>${x.emoji}</span><span class="g t b">${esc(x.name)}</span><span>${brief(balance(x.id), x.cur)}</span></button>`).join('')}</div></div>
   ${statusLine()}`;
 }
 function tools() {
@@ -236,7 +234,7 @@ const srow = (t, sub, end, act = '', dim) => `<${act ? 'button' : 'div'} class="
 const chev = `<span class="m">${icon('r')}</span>`;
 const swi = (t, sub, key) => srow(t, sub, '<span class="sw"></span>', `role="switch" aria-checked="${S[key]}" data-a="toggle" data-v="${key}"`);
 const PAGES = {
-  home: () => `<div class="home"><div class="left">${left()}</div><div class="right"><div class="tools">${tools()}</div><div class="scroll">${list()}</div>${S.picked.size ? '' : `<button class="fab" data-a="add">${icon('plus', 24)}Add entry</button>`}</div></div>`,
+  home: () => `<div class="home"><div class="left">${left()}</div><div class="right"><div class="tools">${tools()}</div><div class="scroll">${list()}</div>${S.picked.size ? '' : `<button class="fab" data-a="add" aria-label="Add entry" title="Add entry (Ctrl+N)">${icon('plus', 22)}</button>`}</div></div>`,
   wallets: () => `<div class="page"><div class="slim">${head('Wallets', `<button class="btn f" style="min-height:40px" data-a="neww">${icon('plus', 18)}New wallet</button>`)}<div class="bal"><span class="s m">Total</span><span class="big">${allTotal()}</span></div><div class="card">${S.wallets.map((w) => `<button class="row" data-a="editw" data-v="${w.id}"><span class="ic">${w.emoji}</span><span class="g"><span class="b" style="display:block">${esc(w.name)}</span><span class="s m">${count(live().filter((x) => x.w === w.id).length, 'entry')}</span></span><span style="text-align:right"><span class="b" style="display:block">${money(balance(w.id), w.cur)}</span><span class="s m">${w.cur === S.total ? '' : '≈ ' + money(conv(balance(w.id), w.cur), S.total)}</span></span></button>`).join('')}</div><p class="s m" style="padding:12px 8px">Click a wallet to rename it or delete it. Converted totals use the rates you set in Settings.</p></div></div>`,
   trash: () => { const d = S.entries.filter((x) => x.del !== null); return `<div class="page"><div class="slim">${head('Recently deleted', d.length ? '<button class="lk ex" data-a="empty">Empty</button>' : '')}<p class="m" style="padding:0 8px 14px">Deleted entries stay here for 30 days, then they're removed for good.</p>${d.length ? `<div class="card">${d.map((x) => `<div class="row">${arrow(x)}<span class="g"><span class="t" style="display:block">${nm(x)}</span><span class="s m">${esc(W(x.w)?.name || '')}, ${x.del} days left</span></span><span class="b ${x.type === 'IN' ? 'in' : 'ex'}">${signed(x, W(x.w).cur)}</span><button class="lk" data-a="restore" data-v="${x.id}">Restore</button></div>`).join('')}</div>` : '<p class="none">Nothing here.</p>'}</div></div>`; },
   prefs: () => {
@@ -339,7 +337,7 @@ const trip = (from) => {
 };
 /* [group, key, name, what to notice, setup, window size, theme] */
 const SCENES = [
-  ['Entries', 'home', 'Home', 'The phone\'s home screen opened out: balance and wallets on the left, entries on the right.', () => {}],
+  ['Entries', 'home', 'Home', 'The phone\'s home screen opened out: balance on the left, entries on the right.', () => {}],
   ['Entries', 'add', 'Add an entry', 'The same form as on the phone.', () => ACT.add()],
   ['Entries', 'edit', 'Edit an entry', 'Click an entry to open it. A changed amount shows what it was.', () => edit('Groceries for the week')],
   ['Entries', 'history', 'Amount history', 'Every amount an entry has had. Pick one to use it again.', () => { edit('Groceries for the week'); ACT.hist(); }],
@@ -355,7 +353,7 @@ const SCENES = [
   ['From Notenest', 'fromnote', 'Entries from a note', 'Paid items added from a Notenest note are ordinary entries and count in every total. The note\'s name is underneath, and stays if the note is deleted. No Kashy window opens when they are added.', () => trip('Bagan trip')],
   ['From Notenest', 'fromnoteedit', 'Entry from a note', 'It says which note it came from. Edit or delete it like any other entry. Kashy never shows the note\'s budget or checklist.', () => { trip('Bagan trip'); edit('Food'); }],
   ['From Notenest', 'fromnotelocked', 'After the note is locked', 'Locking the note in Notenest removes its name here. The entries and totals stay.', () => trip('')],
-  ['Wallets', 'bank', 'Another wallet', 'Click a wallet on the left, or use the button above the balance.', () => ACT.wallet(2)],
+  ['Wallets', 'bank', 'Another wallet', 'Use the button above the balance.', () => ACT.wallet(2)],
   ['Wallets', 'switch', 'Wallet menu', 'The same menu as on the phone.', () => ACT.menu()],
   ['Wallets', 'dollars', 'A dollar wallet', 'Each wallet keeps its own currency.', () => { S.period = ''; ACT.wallet(4); }],
   ['Wallets', 'wallets', 'All wallets', 'The total uses the exchange rates you set.', () => ACT.go('wallets')],

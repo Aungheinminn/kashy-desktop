@@ -65,6 +65,14 @@ pub fn run() {
             if let WindowEvent::Focused(true) = event {
                 inbox::check(window.app_handle());
             }
+            // Focus too, since a screen of another size can have the same scale.
+            if let WindowEvent::Focused(true) | WindowEvent::ScaleFactorChanged { .. } = event {
+                if let Some(window) = window.app_handle().get_webview_window(window.label()) {
+                    if let Err(e) = window::zoom(&window) {
+                        eprintln!("Couldn't set the zoom: {e}");
+                    }
+                }
+            }
         })
         .invoke_handler(tauri::generate_handler![
             commands::snapshot,
