@@ -1,7 +1,7 @@
 /** Uses the installed app the way a person would, on data of its own, and takes screenshots along the way. */
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, renameSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -40,8 +40,8 @@ async function launch() {
   return { app, ...(await connect(app)) };
 }
 
-function spawnApp() {
-  const app = spawn(exe, [], {
+function spawnApp(...args) {
+  const app = spawn(exe, args, {
     env: {
       ...process.env, KASHY_TEST_SERVER: server.url, KASHY_TEST_UPDATES: updates.url,
       ...(data && { KASHY_DATA_DIR: data, WEBVIEW2_USER_DATA_FOLDER: join(data, "webview") }),
@@ -162,6 +162,65 @@ async function signInAndSync({ page }) {
   await add(page, "700", "Added while closing");
 }
 
+let written = 0;
+/** Leaves a payment the way Notenest does. */
+function pay(name, amount) {
+  const inbox = join(data, "inbox");
+  mkdirSync(inbox, { recursive: true });
+  const file = join(inbox, `${String(Date.now()).padStart(13, "0")}-${String(++written).padStart(4, "0")}-e2e`);
+  const payment = { v: 1, op: "save", uid: `payment-${written}`, amount, name, noteUid: "trip", noteTitle: "Bagan trip", walletUid: "default", timestamp: Date.now(), at: Date.now() };
+  writeFileSync(`${file}.tmp`, JSON.stringify(payment));
+  renameSync(`${file}.tmp`, `${file}.json`);
+}
+const exitOf = (app) => new Promise((resolve) => app.once("exit", resolve));
+const hasWindow = () => fetch(`http://127.0.0.1:${PORT}/json/version`).then(() => true, () => false);
+
+async function paymentsFromNotenest() {
+  let app = await launch();
+  let { page } = app;
+  pay("Hotel", 8_000_000);
+  assert.equal(await exitOf(spawnApp("--inbox")), 0, "a second start hands over and quits");
+  await page.locator(".day .row", { hasText: "Hotel" }).getByText("Bagan trip").waitFor();
+  await page.locator(".day").getByText("Hotel").click();
+  await page.getByText("From note: Bagan trip").waitFor();
+  await shot(page, "from-a-note");
+  await page.keyboard.press("Escape");
+  await until("the payment reaches the server", () => server.entry("Hotel")?.noteTitle === "Bagan trip");
+  await quit(app);
+  check("a payment from Notenest shows up in the open window");
+
+  pay("Bus", 4_000_000);
+  const alone = spawnApp("--inbox");
+  const gone = exitOf(alone);
+  let seen = false;
+  while (alone.exitCode === null && !seen) {
+    seen = await hasWindow();
+    await wait(100);
+  }
+  assert(!seen, "no window opens");
+  assert.equal(await gone, 0);
+  assert.equal(server.entry("Bus")?.noteUid, "trip");
+  assert.deepEqual(readdirSync(join(data, "inbox")), []);
+  check("without a window, a payment is saved and synced, and Kashy quits");
+
+  server.state.syncTakes = 8_000;
+  pay("Food", 1_500_000);
+  const first = spawnApp("--inbox");
+  await wait(3_000);
+  assert.equal(first.exitCode, null, "still syncing");
+  const started = exitOf(spawnApp());
+  app = { app: first, ...(await connect(first)) };
+  ({ page } = app);
+  assert.equal(await started, 0);
+  await page.locator(".day").getByText("Food").waitFor();
+  server.state.syncTakes = 0;
+  await wait(12_000);
+  assert.equal(first.exitCode, null, "it stays open once the sync is done");
+  await shot(page, "opened-during-an-inbox-run");
+  await quit(app);
+  check("starting Kashy during that opens its window and keeps it open");
+}
+
 async function backUpToDrive() {
   let app = await launch();
   let { page } = app;
@@ -238,6 +297,7 @@ await signInAndSync(app);
 await quit(app);
 assert(server.entry("Added while closing"), "what was waiting is sent on the way out");
 check("closing the window sends what was waiting");
+await paymentsFromNotenest();
 await backUpToDrive();
 await takeUpdate();
 process.exit(0);

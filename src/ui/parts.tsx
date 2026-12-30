@@ -4,13 +4,14 @@ import { t } from "../i18n";
 
 const PATHS = {
   plus: "M12 5v14M5 12h14", x: "M6 6l12 12M18 6 6 18", back: "M19 12H5M11 6l-6 6 6 6", l: "M14 6l-6 6 6 6", r: "M10 6l6 6-6 6", down: "M7 10l5 5 5-5",
-  cal: "M5 6h14v14H5zM5 10h14M9 3v4M15 3v4", find: "M16 16l4 4M17 11a6 6 0 1 1-12 0 6 6 0 0 1 12 0z", trash: "M5 7h14M10 4h4M7 7l1 13h8l1-13", ok: "M6 12.5l4 4 8-9",
+  cal: "M5 6h14v14H5zM5 10h14M9 3v4M15 3v4", find: "M16 16l4 4M17 11a6 6 0 1 1-12 0 6 6 0 0 1 12 0z", note: "M6 4h12v16H6zM9.5 9h5M9.5 13h5", trash: "M5 7h14M10 4h4M7 7l1 13h8l1-13", ok: "M6 12.5l4 4 8-9",
   all: "M4 12l4 4 7-9M12 15l1 1 7-9", hist: "M4 12a8 8 0 1 0 3-6.2M4 4v4h4M12 8v4l3 2",
   gear: "M4 7h9M17 7h3M4 17h3M11 17h9M17 7a2 2 0 1 1-4 0 2 2 0 0 1 4 0zM11 17a2 2 0 1 1-4 0 2 2 0 0 1 4 0z",
 };
 export const Icon = ({ name, size = 20 }: { name: keyof typeof PATHS; size?: number }) => (
   <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={PATHS[name]} /></svg>
 );
+export const FromNote = ({ title }: { title: string }) => title && <span className="s m from"><Icon name="note" size={14} /><span className="t">{title}</span></span>;
 export const Chevron = () => <span className="m"><Icon name="r" /></span>;
 
 export function Segments<T extends string>({ options, value, onPick, look, label }: { options: [T, string][]; value: T; onPick: (v: T) => void; look?: (v: T) => string; label: string }) {

@@ -31,6 +31,8 @@ const MAX_BATCH_ITEMS: usize = 1000;
 /// Bigger than the server accepts in one request, even alone, so it is left on this PC.
 const MAX_ITEM_BYTES: usize = 3_900_000;
 const MAX_ROUNDS: usize = 5;
+pub(crate) const MAX_NOTE_UID: usize = 64;
+pub(crate) const MAX_NOTE_TITLE: usize = 200;
 /// The years 1 to 9999, which is what the server can store.
 const MIN_TIME: i64 = -62_135_596_800_000;
 const MAX_TIME: i64 = 253_402_300_799_999;
@@ -84,6 +86,11 @@ pub(crate) struct RemoteEntry {
     amount_history: Vec<AmountChange>,
     pub(crate) changed_at: i64,
     deleted_at: Option<i64>,
+    /// These two are missing from a server or a backup older than they are, which doesn't mean the entry has none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) note_uid: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) note_title: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -210,8 +217,13 @@ fn drop_synced(db: &Connection, kind: &str, uid: &str) -> Result<()> {
 }
 
 // The server rejects a request with a NUL character anywhere, which would stop every sync after it.
-fn without_nul(text: &str) -> String {
+pub(crate) fn without_nul(text: &str) -> String {
     text.replace('\0', "")
+}
+
+/// At most `max` characters, which is how the server counts them.
+pub(crate) fn cut(text: &str, max: usize) -> String {
+    without_nul(text).chars().take(max).collect()
 }
 
 impl Store {
@@ -296,6 +308,8 @@ impl Store {
                     amount_history: e.history.iter().map(|c| AmountChange { amount: c.amount, changed_at: c.changed_at.clamp(0, MAX_TIME) }).collect(),
                     changed_at: e.changed_at,
                     deleted_at: e.deleted_at,
+                    note_uid: Some(cut(&e.note_uid, MAX_NOTE_UID)),
+                    note_title: Some(cut(&e.note_title, MAX_NOTE_TITLE)),
                 })
                 .collect(),
             settings: None,
@@ -340,13 +354,23 @@ impl Store {
     /// once they sync.
     pub(crate) fn replace_with(&mut self, side: Side, items: Items) -> Result<()> {
         let now = self.now();
-        let had: HashMap<String, i64> = wallets(&self.db)?.into_iter().map(|w| (w.uid, w.changed_at)).chain(entries(&self.db)?.into_iter().map(|e| (e.uid, e.changed_at))).collect();
+        let mine: HashMap<String, Entry> = entries(&self.db)?.into_iter().map(|e| (e.uid.clone(), e)).collect();
+        let had: HashMap<String, i64> = wallets(&self.db)?.into_iter().map(|w| (w.uid, w.changed_at)).chain(mine.values().map(|e| (e.uid.clone(), e.changed_at))).collect();
         let version = |uid: &str, stored: i64| now.max(stored + 1).max(had.get(uid).map_or(0, |at| at + 1));
         self.forget_side(side)?;
         let tx = self.db.transaction()?;
         tx.execute("DELETE FROM wallets", [])?;
         apply_wallets(&tx, side, items.wallets.iter().map(|w| RemoteWallet { changed_at: version(&w.uid, w.changed_at), ..w.clone() }).collect())?;
-        apply_entries(&tx, side, items.entries.iter().map(|e| RemoteEntry { changed_at: version(&e.uid, e.changed_at), ..e.clone() }).collect())?;
+        let entries = items.entries.iter().map(|e| {
+            let mine = mine.get(&e.uid);
+            RemoteEntry {
+                changed_at: version(&e.uid, e.changed_at),
+                note_uid: e.note_uid.clone().or_else(|| mine.map(|m| m.note_uid.clone())),
+                note_title: e.note_title.clone().or_else(|| mine.map(|m| m.note_title.clone())),
+                ..e.clone()
+            }
+        });
+        apply_entries(&tx, side, entries.collect())?;
         keep_a_wallet(&tx, now)?;
         tx.commit()?;
         // What the other side has are the versions from before.
@@ -402,7 +426,7 @@ fn apply_entries(db: &Connection, side: Side, remote: Vec<RemoteEntry>) -> Resul
         return Ok((0, 0));
     }
     let had = synced(db, side.entry)?;
-    let here: HashMap<String, (i64, i64)> = entries(db)?.into_iter().map(|e| (e.uid, (e.id, e.changed_at))).collect();
+    let here: HashMap<String, Entry> = entries(db)?.into_iter().map(|e| (e.uid.clone(), e)).collect();
     let ids: HashMap<String, i64> = wallets(db)?.into_iter().map(|w| (w.uid, w.id)).collect();
     for e in remote {
         // Its wallet was deleted here, which removes it from the server too once that is sent.
@@ -412,12 +436,13 @@ fn apply_entries(db: &Connection, side: Side, remote: Vec<RemoteEntry>) -> Resul
             continue;
         }
         put_synced(db, side.entry, &e.uid, e.changed_at)?;
-        if mine.is_none_or(|(_, at)| e.changed_at > *at) {
+        if mine.is_none_or(|m| e.changed_at > m.changed_at) {
             *(if mine.is_none() { &mut added } else { &mut updated }) += 1;
+            let (id, note_uid, note_title) = mine.map(|m| (m.id, m.note_uid.clone(), m.note_title.clone())).unwrap_or_default();
             put_entry(
                 db,
                 &Entry {
-                    id: mine.map_or(0, |(id, _)| *id),
+                    id,
                     wallet_id,
                     kind: e.kind,
                     amount: e.amount,
@@ -427,6 +452,8 @@ fn apply_entries(db: &Connection, side: Side, remote: Vec<RemoteEntry>) -> Resul
                     deleted_at: e.deleted_at,
                     uid: e.uid,
                     changed_at: e.changed_at,
+                    note_uid: e.note_uid.unwrap_or(note_uid),
+                    note_title: e.note_title.unwrap_or(note_title),
                 },
             )?;
         }
@@ -701,6 +728,11 @@ pub(crate) mod tests {
             let e = self.entry(note);
             self.with(|s| s.save_entry(&NewEntry { id: Some(e.id), amount, ..new_entry(e.wallet_id, note, amount) }));
         }
+        pub(crate) fn name_note(&self, note: &str, uid: &str, title: &str) {
+            let e = self.entry(note);
+            let now = self.clock.load(Ordering::SeqCst);
+            self.with(|s| put_entry(&s.db, &Entry { note_uid: uid.into(), note_title: title.into(), changed_at: now.max(e.changed_at + 1), ..e }));
+        }
         pub(crate) fn erase(&self, note: &str) {
             let id = self.entry(note).id;
             self.with(|s| s.delete_entries(&[id]));
@@ -884,8 +916,40 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn the_note_an_entry_came_from_follows_it() {
+        let (server, a, b) = pair();
+        a.add("Food", "Cash");
+        a.name_note("Food", "n", &"ခ".repeat(201));
+        a.sync();
+        b.sync();
+        assert_eq!((b.entry("Food").note_uid.as_str(), b.entry("Food").note_title.chars().count()), ("n", 200));
+        b.at(2_000).name_note("Food", "n", "");
+        b.sync();
+        a.sync();
+        assert_eq!((a.entry("Food").note_uid.as_str(), a.entry("Food").note_title.as_str()), ("n", ""));
+        assert_eq!(server.state.borrow().entries.values().next().unwrap().1.note_title.as_deref(), Some(""));
+    }
+
+    #[test]
+    fn a_server_that_knows_nothing_of_notes_takes_none_away() {
+        let (server, a, b) = pair();
+        a.add("Food", "Cash");
+        a.name_note("Food", "n", "Bagan trip");
+        a.sync();
+        let mut old = server.state.borrow().entries.values().next().unwrap().1.clone();
+        (old.amount, old.changed_at, old.note_uid, old.note_title) = (900, 5_000, None, None);
+        server.state.borrow_mut().write(Items { entries: vec![old], ..Default::default() });
+        a.sync();
+        b.sync();
+        assert_eq!((a.entry("Food").amount, a.entry("Food").note_uid.as_str(), a.entry("Food").note_title.as_str()), (900, "n", "Bagan trip"));
+        assert_eq!((b.entry("Food").amount, b.entry("Food").note_uid.as_str()), (900, ""));
+        let nulls = r#"{"uid":"e","walletUid":"w","type":"OUT","amount":1,"note":"","timestamp":1,"amountHistory":[],"changedAt":3,"deletedAt":null,"noteUid":null,"noteTitle":null}"#;
+        assert_eq!(serde_json::from_str::<RemoteEntry>(nulls).unwrap().note_uid, None);
+    }
+
+    #[test]
     fn reads_and_writes_what_the_android_app_does() {
-        let text = r#"{"cursor":4,"more":false,"wallets":[{"uid":"w","name":"Cash","emoji":"💵","currency":"MMK","changedAt":1}],"entries":[{"uid":"e","walletUid":"w","type":"OUT","amount":9007199254740993,"note":"လက်ဖက်ရည်","timestamp":-5,"amountHistory":[{"amount":1,"changedAt":2}],"changedAt":3,"deletedAt":null}],"deleted":[{"kind":"wallet","uid":"x","deletedAt":4}],"settings":null}"#;
+        let text = r#"{"cursor":4,"more":false,"wallets":[{"uid":"w","name":"Cash","emoji":"💵","currency":"MMK","changedAt":1}],"entries":[{"uid":"e","walletUid":"w","type":"OUT","amount":9007199254740993,"note":"လက်ဖက်ရည်","timestamp":-5,"amountHistory":[{"amount":1,"changedAt":2}],"changedAt":3,"deletedAt":null,"noteUid":"n","noteTitle":"ပုဂံခရီး"}],"deleted":[{"kind":"wallet","uid":"x","deletedAt":4}],"settings":null}"#;
         let read: Response = serde_json::from_str(text).unwrap();
         assert_eq!(serde_json::to_value(&read).unwrap(), serde_json::from_str::<Value>(text).unwrap());
     }

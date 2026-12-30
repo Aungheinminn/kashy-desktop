@@ -34,6 +34,10 @@ struct FileEntry {
     timestamp: i64,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     amount_history: Vec<AmountChange>,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    note_uid: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    note_title: String,
 }
 
 /// Wallets and entries from a file. An entry's `wallet` is an id within the same backup.
@@ -228,6 +232,8 @@ fn from_csv(text: &str) -> Result<Backup> {
             note: restore(cell(note)).into(),
             timestamp: moment(cell(Some(date))).ok_or_else(|| wrong("bad date"))?,
             amount_history,
+            note_uid: String::new(),
+            note_title: String::new(),
         });
     }
     if backup.entries.is_empty() {
@@ -244,7 +250,16 @@ impl Store {
             entries: entries(&self.db)?
                 .into_iter()
                 .filter(|e| e.deleted_at.is_none())
-                .map(|e| FileEntry { wallet: e.wallet_id, kind: e.kind, amount: e.amount, note: e.note, timestamp: e.timestamp, amount_history: e.history })
+                .map(|e| FileEntry {
+                    wallet: e.wallet_id,
+                    kind: e.kind,
+                    amount: e.amount,
+                    note: e.note,
+                    timestamp: e.timestamp,
+                    amount_history: e.history,
+                    note_uid: e.note_uid,
+                    note_title: e.note_title,
+                })
                 .collect(),
         })
     }
@@ -254,9 +269,17 @@ impl Store {
     pub fn import(&mut self, backup: &Backup, replace: bool) -> Result<usize> {
         let now = self.now();
         let tx = self.db.transaction()?;
+        // CSV files and backups from older apps don't say which note an entry came from.
+        let mut notes = HashMap::new();
         if replace {
+            let mine: HashMap<i64, Wallet> = wallets(&tx)?.into_iter().map(|w| (w.id, w)).collect();
+            for e in entries(&tx)?.into_iter().filter(|e| e.deleted_at.is_none() && !e.note_uid.is_empty()) {
+                let w = &mine[&e.wallet_id];
+                notes.insert((w.name.clone(), w.currency, e.kind, e.amount, e.note, e.timestamp), (e.note_uid, e.note_title));
+            }
             tx.execute("DELETE FROM wallets", [])?;
         }
+        let named: HashMap<i64, &FileWallet> = backup.wallets.iter().map(|w| (w.id, w)).collect();
         let mut here = wallets(&tx)?;
         let mut ids = HashMap::new();
         for w in &backup.wallets {
@@ -278,9 +301,27 @@ impl Store {
             if !seen.insert((wallet_id, e.kind, e.amount, e.note.clone(), e.timestamp)) {
                 continue;
             }
+            let w = named[&e.wallet];
+            let (note_uid, note_title) = Some((e.note_uid.clone(), e.note_title.clone()))
+                .filter(|(uid, _)| !uid.is_empty())
+                .or_else(|| notes.get(&(w.name.clone(), w.currency, e.kind, e.amount, e.note.clone(), e.timestamp)).cloned())
+                .unwrap_or_default();
             put_entry(
                 &tx,
-                &Entry { id: 0, wallet_id, kind: e.kind, amount: e.amount, note: e.note.clone(), timestamp: e.timestamp, history: e.amount_history.clone(), deleted_at: None, uid: new_uid(), changed_at: now },
+                &Entry {
+                    id: 0,
+                    wallet_id,
+                    kind: e.kind,
+                    amount: e.amount,
+                    note: e.note.clone(),
+                    timestamp: e.timestamp,
+                    history: e.amount_history.clone(),
+                    deleted_at: None,
+                    uid: new_uid(),
+                    changed_at: now,
+                    note_uid,
+                    note_title,
+                },
             )?;
             added += 1;
         }
@@ -297,7 +338,7 @@ mod tests {
     use crate::store::NewEntry;
 
     fn sample() -> Backup {
-        let entry = |wallet, amount, note: &str, timestamp, amount_history| FileEntry { wallet, kind: EntryType::Out, amount, note: note.into(), timestamp, amount_history };
+        let entry = |wallet, amount, note: &str, timestamp, amount_history| FileEntry { wallet, kind: EntryType::Out, amount, note: note.into(), timestamp, amount_history, note_uid: String::new(), note_title: String::new() };
         Backup {
             wallets: vec![
                 FileWallet { id: 1, name: "Cash".into(), emoji: "💵".into(), currency: Currency::Mmk },
@@ -342,5 +383,31 @@ mod tests {
         assert_eq!(s.import(&sample(), true).unwrap(), 2);
         assert_eq!(s.snapshot().unwrap().entries.len(), 2);
         assert_eq!(s.export().unwrap().entries.len(), 2);
+    }
+
+    #[test]
+    fn the_note_an_entry_came_from_is_backed_up_and_never_lost_to_a_file_without_it() {
+        let (mut s, _) = store(1_000);
+        s.save_entry(&new_entry(1, "Food", 100)).unwrap();
+        s.db.execute("UPDATE entries SET noteUid = 'n', noteTitle = 'Bagan trip'", []).unwrap();
+        let note = |s: &Store| {
+            let e = s.snapshot().unwrap().entries.remove(0);
+            (e.note_uid, e.note_title)
+        };
+        let bagan = ("n".to_string(), "Bagan trip".to_string());
+        let backup = s.export().unwrap();
+        let json = encode_json(&backup, 5).unwrap();
+        assert!(json.contains("\"noteTitle\": \"Bagan trip\""));
+
+        let (mut other, _) = store(1_000);
+        other.import(&decode(&json).unwrap(), false).unwrap();
+        assert_eq!(note(&other), bagan);
+
+        let csv = decode(&encode_csv(&Backup { entries: vec![FileEntry { timestamp: 0, ..backup.entries[0].clone() }], ..backup })).unwrap();
+        s.db.execute("UPDATE entries SET timestamp = 0", []).unwrap();
+        assert_eq!(s.import(&csv, false).unwrap(), 0);
+        assert_eq!(s.import(&csv, true).unwrap(), 1);
+        assert_eq!(note(&s), bagan);
+        assert!(!encode_json(&sample(), 5).unwrap().contains("noteUid"));
     }
 }

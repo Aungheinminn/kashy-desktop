@@ -66,8 +66,15 @@ CREATE TABLE account (id INTEGER PRIMARY KEY CHECK (id = 0), sealed TEXT NOT NUL
 INSERT INTO wallets (id, name, emoji, currency, uid, changedAt) VALUES (1, 'Cash', '💵', 'MMK', 'default', 0);
 ";
 
+/// The Notenest note an entry was added from. Notenest reads these columns itself, and tells they are there by the
+/// version being at least 2.
+const SCHEMA_2: &str = "
+ALTER TABLE entries ADD COLUMN noteUid TEXT NOT NULL DEFAULT '';
+ALTER TABLE entries ADD COLUMN noteTitle TEXT NOT NULL DEFAULT '';
+";
+
 /// Each brings the database one version on. Only ever add to the end.
-const MIGRATIONS: [&str; 1] = [SCHEMA_1];
+const MIGRATIONS: [&str; 2] = [SCHEMA_1, SCHEMA_2];
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
@@ -85,6 +92,8 @@ pub enum Error {
     /// Not a backup this version can read.
     #[error("backup: {0}")]
     Backup(String),
+    #[error("inbox: {0}")]
+    Inbox(String),
 }
 
 pub type Result<T> = std::result::Result<T, Error>;
@@ -168,6 +177,11 @@ pub struct Entry {
     pub uid: String,
     #[serde(skip)]
     pub changed_at: i64,
+    /// The Notenest note it was added from, or empty.
+    #[serde(skip)]
+    pub note_uid: String,
+    /// Empty while that note is locked, too.
+    pub note_title: String,
 }
 
 /// What the entry form holds. Without an `id` it is a new entry.
@@ -212,7 +226,7 @@ fn wallet(r: &Row) -> rusqlite::Result<Wallet> {
     })
 }
 
-fn entry(r: &Row) -> rusqlite::Result<Entry> {
+pub(crate) fn entry(r: &Row) -> rusqlite::Result<Entry> {
     let kind: String = r.get("type")?;
     let history: String = r.get("history")?;
     Ok(Entry {
@@ -226,6 +240,8 @@ fn entry(r: &Row) -> rusqlite::Result<Entry> {
         deleted_at: r.get("deletedAt")?,
         uid: r.get("uid")?,
         changed_at: r.get("changedAt")?,
+        note_uid: r.get("noteUid")?,
+        note_title: r.get("noteTitle")?,
     })
 }
 
@@ -241,12 +257,26 @@ pub(crate) fn entries(db: &Connection) -> Result<Vec<Entry>> {
 /// Inserts, or replaces the row with the same `id`. An `id` of 0 is a new row. Returns the id.
 pub(crate) fn put_entry(db: &Connection, e: &Entry) -> Result<i64> {
     db.prepare_cached(
-        "INSERT INTO entries (id, walletId, type, amount, note, timestamp, history, deletedAt, uid, changedAt)
-         VALUES (NULLIF(?1, 0), ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
+        "INSERT INTO entries (id, walletId, type, amount, note, timestamp, history, deletedAt, uid, changedAt, noteUid, noteTitle)
+         VALUES (NULLIF(?1, 0), ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)
          ON CONFLICT(id) DO UPDATE SET walletId = excluded.walletId, type = excluded.type, amount = excluded.amount, note = excluded.note,
-             timestamp = excluded.timestamp, history = excluded.history, deletedAt = excluded.deletedAt, changedAt = excluded.changedAt",
+             timestamp = excluded.timestamp, history = excluded.history, deletedAt = excluded.deletedAt, changedAt = excluded.changedAt,
+             noteUid = excluded.noteUid, noteTitle = excluded.noteTitle",
     )?
-    .execute(params![e.id, e.wallet_id, e.kind.name(), e.amount, e.note, e.timestamp, serde_json::to_string(&e.history)?, e.deleted_at, e.uid, e.changed_at])?;
+    .execute(params![
+        e.id,
+        e.wallet_id,
+        e.kind.name(),
+        e.amount,
+        e.note,
+        e.timestamp,
+        serde_json::to_string(&e.history)?,
+        e.deleted_at,
+        e.uid,
+        e.changed_at,
+        e.note_uid,
+        e.note_title
+    ])?;
     Ok(if e.id == 0 { db.last_insert_rowid() } else { e.id })
 }
 
@@ -311,7 +341,20 @@ impl Store {
             return Ok(false);
         }
         let base = match new.id {
-            None => Entry { id: 0, wallet_id: new.wallet_id, kind: new.kind, amount: new.amount, note: String::new(), timestamp: 0, history: vec![], deleted_at: None, uid: new_uid(), changed_at: now - 1 },
+            None => Entry {
+                id: 0,
+                wallet_id: new.wallet_id,
+                kind: new.kind,
+                amount: new.amount,
+                note: String::new(),
+                timestamp: 0,
+                history: vec![],
+                deleted_at: None,
+                uid: new_uid(),
+                changed_at: now - 1,
+                note_uid: String::new(),
+                note_title: String::new(),
+            },
             Some(id) => match self.db.query_row("SELECT * FROM entries WHERE id = ?1", [id], entry).optional()? {
                 Some(stored) => stored,
                 None => return Ok(false),
@@ -393,6 +436,11 @@ impl Store {
     pub(crate) fn put_setting(&self, key: &str, value: &Value) -> Result<()> {
         self.db.execute("INSERT OR REPLACE INTO settings (key, value) VALUES (?1, ?2)", params![key, value.to_string()])?;
         Ok(())
+    }
+
+    /// Whether this PC syncs once the account may.
+    pub fn sync_is_on(&self) -> Result<bool> {
+        Ok(self.settings()?.get("syncOn") != Some(&Value::Bool(false)))
     }
 
     pub(crate) fn settings_version(&self) -> Result<i64> {
@@ -497,6 +545,31 @@ pub(crate) mod tests {
         s.set_setting("theme", &"DARK".into()).unwrap();
         s.set_setting("theme", &"LIGHT".into()).unwrap();
         assert_eq!(s.settings_version().unwrap(), 1_001);
+    }
+
+    #[test]
+    fn data_from_before_notes_opens_with_none_named() {
+        let db = Connection::open_in_memory().unwrap();
+        db.execute_batch(SCHEMA_1).unwrap();
+        db.pragma_update(None, "user_version", 1).unwrap();
+        db.execute("INSERT INTO entries (walletId, type, amount, note, timestamp, uid, changedAt) VALUES (1, 'OUT', 100, 'Tea', 1, 'e', 5)", []).unwrap();
+        let s = Store::with(db, Box::new(FakeProtect), Box::new(|| 1_000)).unwrap();
+        let e = &s.snapshot().unwrap().entries[0];
+        assert_eq!((e.note.as_str(), e.amount, e.changed_at, e.note_uid.as_str(), e.note_title.as_str()), ("Tea", 100, 5, "", ""));
+        assert_eq!(s.db.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0)).unwrap(), 2);
+    }
+
+    #[test]
+    fn an_entry_keeps_its_note_through_edit_delete_and_restore() {
+        let (mut s, _) = store(1_000);
+        s.save_entry(&new_entry(1, "Food", 100)).unwrap();
+        s.db.execute("UPDATE entries SET noteUid = 'n', noteTitle = 'Bagan trip'", []).unwrap();
+        let id = s.snapshot().unwrap().entries[0].id;
+        s.save_entry(&NewEntry { id: Some(id), ..new_entry(1, "Dinner", 250) }).unwrap();
+        s.delete_entries(&[id]).unwrap();
+        s.restore_entries(&[id]).unwrap();
+        let e = &s.snapshot().unwrap().entries[0];
+        assert_eq!((e.note.as_str(), e.note_uid.as_str(), e.note_title.as_str()), ("Dinner", "n", "Bagan trip"));
     }
 
     #[test]

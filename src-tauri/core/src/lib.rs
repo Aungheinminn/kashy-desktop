@@ -4,6 +4,7 @@
 mod account;
 mod backup;
 mod drive;
+mod inbox;
 mod store;
 mod sync;
 

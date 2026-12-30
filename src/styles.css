@@ -68,6 +68,7 @@ button.row:hover { background: var(--hov); } .row.on, button.row.on:hover { back
 .mon { padding: 18px 8px 8px; font-size: 15px; font-weight: 700; } .mon:first-child { padding-top: 4px; }
 .day { margin-bottom: 8px; }
 .day .row { position: relative; }
+.from { display: flex; align-items: center; gap: 5px; }
 .when { flex: none; width: 136px; text-align: right; white-space: nowrap; }
 .amt { flex: none; min-width: 130px; text-align: right; font-weight: 600; }
 .ck { flex: none; width: 22px; height: 22px; border-radius: 50%; border: 2px solid var(--out-l); display: grid; place-items: center; color: transparent; }

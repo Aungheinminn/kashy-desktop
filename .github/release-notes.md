@@ -8,8 +8,7 @@ Download the `.exe` and open it, on Windows 10 or 11. The installer isn't signed
 
 Kashy tells you when there is a new version, and installs it when you choose **Update now**.
 
-## New in 0.1.3
+## New in 0.2.0
 
-- **Fits laptops better:** on smaller screens, or when Windows is set to 125% or 150%, everything is a little smaller, so more fits.
-- **Tidier home screen:** the balance is smaller, and green or red. The add button is a round **+**. The wallet list is gone; switch wallets from the button at the top left.
-- **Updates:** Kashy also looks for a new version when you come back to it, not only when it starts.
+- **Works with Notenest:** give a note a budget in Notenest 0.4.0 or later, and what you spend on it is saved here as normal entries. Kashy doesn't need to be open.
+- **See where it came from:** those entries show the note's name.

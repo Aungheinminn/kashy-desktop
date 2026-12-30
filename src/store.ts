@@ -228,12 +228,20 @@ export async function checkUpdate(): Promise<boolean> {
   return found !== null;
 }
 
+/** Notenest added or changed entries. */
+async function onInbox() {
+  await reload();
+  await refreshAccount();
+  await sync({ retries: false, visible: false });
+}
+
 /** On opening and on coming back, since the window can stay open for days. One that failed is tried again next time. */
 function checkUpdateQuietly() {
   if (Date.now() - updateCheckedAt > UPDATE_CHECK_MS) checkUpdate().catch((e) => console.warn("Couldn't check for updates", e));
 }
 
 export async function start() {
+  void listen("inbox-applied", () => void onInbox().catch(console.error));
   try {
     await reload();
     await refreshAccount();

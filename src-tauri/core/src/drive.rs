@@ -110,6 +110,11 @@ fn with_old_deletions(mut now: Items, remote: Option<&Items>) -> Items {
 
 fn sorted(items: &Items) -> Items {
     let mut items = items.clone();
+    // An older app's file has no notes. That is only worth a new upload when there is one to add.
+    for e in &mut items.entries {
+        e.note_uid.get_or_insert_default();
+        e.note_title.get_or_insert_default();
+    }
     items.wallets.sort_by(|a, b| a.uid.cmp(&b.uid));
     items.entries.sort_by(|a, b| a.uid.cmp(&b.uid));
     items.deleted.sort_by(|a, b| (&a.kind, &a.uid).cmp(&(&b.kind, &b.uid)));
@@ -311,6 +316,34 @@ mod tests {
         a.sync();
         b.sync();
         assert_eq!((a.state(), b.state().1, b.entry("Tea").amount), (b.state(), vec!["Tea".to_string()], 100));
+    }
+
+    #[test]
+    fn a_backup_from_an_older_app_takes_no_note_away() {
+        let (drive, a, b) = (FakeDrive::default(), device(), device());
+        a.add("Food", "Cash");
+        a.name_note("Food", "n", "Bagan trip");
+        backed_up(&a, &drive);
+        assert_eq!(backed_up(&b, &drive), (true, 1));
+        assert_eq!(b.entry("Food").note_title, "Bagan trip");
+
+        let strip = || {
+            let mut items = decode(drive.file.borrow().as_ref().unwrap()).unwrap();
+            for e in &mut items.entries {
+                (e.note_uid, e.note_title) = (None, None);
+            }
+            *drive.file.borrow_mut() = Some(encode(&items, 1).unwrap());
+        };
+        strip();
+        restore(&a.db, &drive, RestoreMode::Merge).unwrap();
+        restore(&a.db, &drive, RestoreMode::Replace).unwrap();
+        assert_eq!((a.entry("Food").note_uid.as_str(), a.entry("Food").note_title.as_str()), ("n", "Bagan trip"));
+
+        assert_eq!(backed_up(&b, &drive), (false, 0));
+        b.at(2_000).name_note("Food", "", "");
+        backed_up(&b, &drive);
+        strip();
+        assert_eq!(backed_up(&b, &drive), (true, 0));
     }
 
     #[test]

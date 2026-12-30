@@ -106,6 +106,7 @@
   "export_json_hint": "ウォレットと記録。この PC やスマートフォンで復元できます。",
   "exported_entries_one": "%d 件の記録を書き出しました",
   "exported_entries_other": "%d 件の記録を書き出しました",
+  "from_note": "元のノート: %1$s",
   "google_drive": "Google ドライブ",
   "history_current": "現在",
   "history_earlier": "以前",
