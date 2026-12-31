@@ -21,6 +21,9 @@ function number(minor: number, c: Currency): string {
   return (Math.abs(minor) / 100).toLocaleString("en-US", { minimumFractionDigits: digits, maximumFractionDigits: digits });
 }
 
+/** Stands in for an amount while amounts are hidden. The same for all, so its length says nothing about the amount. */
+export const HIDDEN_AMOUNT = "••••••";
+
 /** `minor` is in hundredths; negative values get a typographic minus. */
 export const formatMoney = (minor: number, c: Currency, s: AmountStyle) => sign(minor) + withUnit(styled(number(minor, c), s), c, s);
 export const formatEntry = (minor: number, type: EntryType, c: Currency, s: AmountStyle) => (type === "IN" ? "+" : "−") + formatMoney(minor, c, s);

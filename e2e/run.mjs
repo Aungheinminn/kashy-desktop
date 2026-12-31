@@ -114,11 +114,26 @@ async function everyday() {
   await page.keyboard.press("Enter");
   await page.locator(".day").getByText("−13,000 MMK").waitFor();
   await shot(page, "home");
+
+  await page.getByRole("button", { name: "Hide amounts" }).click();
+  await page.getByRole("button", { name: "Show amounts" }).waitFor();
+  assert.equal(await balance(page), "••••••");
+  assert.deepEqual(await page.locator(".tot b").allInnerTexts(), ["••••••", "••••••"]);
+  await shot(page, "amounts-hidden");
   await quit(app);
 
   app = await launch();
   ({ page } = app);
+  assert.equal(await balance(page), "••••••", "still hidden after closing");
+  await page.getByRole("button", { name: "Show amounts" }).click();
+  await page.getByRole("button", { name: "Hide amounts" }).waitFor();
   assert.equal(await balance(page), "187,000 MMK");
+  await page.getByRole("button", { name: "Cash out", exact: true }).first().click();
+  assert.equal(await balance(page), "13,000 MMK", "red says it is negative, without a minus");
+  assert(await page.locator(".big.ex").isVisible());
+  await shot(page, "negative");
+  await page.getByRole("button", { name: "All", exact: true }).click();
+  check("hiding the amounts, and a negative total without a minus");
   await page.locator(".day").getByText("မုန့်ဟင်းခါး").click();
   await page.getByText("12,500 MMK").waitFor();
   await shot(page, "edit");

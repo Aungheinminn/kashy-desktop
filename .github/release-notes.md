@@ -8,7 +8,7 @@ Download the `.exe` and open it, on Windows 10 or 11. The installer isn't signed
 
 Kashy tells you when there is a new version, and installs it when you choose **Update now**.
 
-## New in 0.2.0
+## New in 0.3.0
 
-- **Works with Notenest:** give a note a budget in Notenest 0.4.0 or later, and what you spend on it is saved here as normal entries. Kashy doesn't need to be open.
-- **See where it came from:** those entries show the note's name.
+- **Hide your balance:** choose the eye next to **Balance** to cover the balance and the cash in and out totals, and again to show them. Kashy remembers it on this PC. The entries in the list stay visible.
+- **No minus on the balance:** red already says it's negative.
