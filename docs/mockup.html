@@ -58,7 +58,7 @@ svg { display: block; flex: none; }
 .big { font-size: 44px; line-height: 1.15; font-weight: 700; letter-spacing: -.025em; border-radius: 12px; padding: 0 8px; }
 .big small { font-size: 20px; font-weight: 600; letter-spacing: 0; color: var(--mut); margin-left: 7px; }
 .home .big { font-size: 26px; letter-spacing: -.015em; } .home .big small { font-size: 14px; color: inherit; }
-.lbl { display: flex; align-items: center; gap: 2px; } .eye { width: 28px; height: 28px; margin-block: -5px; }
+.now { display: flex; align-items: center; } .now .ib { width: 36px; height: 36px; }
 .two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
 .tot { border-radius: 20px; background: var(--card); box-shadow: var(--lift); padding: 14px 16px; }
 .tot b { display: block; font-size: 18px; font-weight: 600; margin-top: 2px; }
@@ -169,7 +169,7 @@ const S = {
   ],
 };
 const START = JSON.stringify({ ...S, picked: 0 });
-const HIDDEN = '••••••', HIDE_KEY = 'kashy-hide-amounts';
+const HIDDEN = '******', HIDE_KEY = 'kashy-hide-amounts';
 const savedHide = () => { try { return localStorage.getItem(HIDE_KEY) === '1'; } catch { return false; } };
 let sheet = null, toastTimer = 0, undo = null;
 
@@ -206,8 +206,8 @@ function left() {
   const plain = !S.period && S.type === 'ALL' && !S.q, f = S.full ? money : brief, amt = (v, sign = '') => (S.hide ? HIDDEN : sign + f(v, w.cur)), big = amt(Math.abs(net)), at = w.cur === 'MMK' ? big.lastIndexOf(' ') : -1;
   return `<div class="top" style="position:relative"><button class="pill" style="padding:0 10px 0 6px" data-a="menu" aria-haspopup="true"><span class="ic" style="width:30px;height:30px;font-size:15px">${w.emoji}</span>${esc(w.name)}${icon('down')}</button><button class="ib" data-a="go" data-v="prefs" aria-label="Settings">${icon('gear')}</button></div>
   ${S.update ? `<div class="card" style="margin-top:14px;flex:none"><button class="row" data-a="sheet" data-v="update"><span class="g b pri">Update to 0.2.0</span><span class="m">${icon('r')}</span></button></div>` : ''}
-  <div class="bal"><div class="lbl"><h1 class="s m">${plain ? 'Balance' : pname(true) + (S.type === 'ALL' ? '' : S.type === 'IN' ? ', cash in' : ', cash out')}</h1><button class="ib eye m" data-a="hide" aria-label="${S.hide ? 'Show amounts' : 'Hide amounts'}" title="${S.hide ? 'Show amounts' : 'Hide amounts'}">${icon(S.hide ? 'eyeoff' : 'eye', 16)}</button></div>
-  <button class="big ${S.hide || !net ? '' : net > 0 ? 'in' : 'ex'}" data-a="full" ${S.hide ? 'disabled' : 'title="Show the full amount"'}>${at > 0 ? `${big.slice(0, at)}<small>${big.slice(at + 1)}</small>` : big}</button>
+  <div class="bal"><h1 class="s m">${plain ? 'Balance' : pname(true) + (S.type === 'ALL' ? '' : S.type === 'IN' ? ', cash in' : ', cash out')}</h1>
+  <div class="now"><button class="big ${S.hide || !net ? '' : net > 0 ? 'in' : 'ex'}" data-a="full" ${S.hide ? 'disabled' : 'title="Show the full amount"'}>${at > 0 ? `${big.slice(0, at)}<small>${big.slice(at + 1)}</small>` : big}</button><button class="ib eye m" data-a="hide" aria-label="${S.hide ? 'Show amounts' : 'Hide amounts'}" title="${S.hide ? 'Show amounts' : 'Hide amounts'}">${icon(S.hide ? 'eyeoff' : 'eye', 20)}</button></div>
   ${plain ? '' : `<span class="s m">Wallet balance ${S.hide ? HIDDEN : brief(balance(w.id), w.cur)}</span>`}</div>
   <div class="two"><div class="tot"><span class="s m">Cash in</span><b class="in">${amt(i, i ? '+' : '')}</b></div><div class="tot"><span class="s m">Cash out</span><b class="ex">${amt(o, o ? '−' : '')}</b></div></div>
   ${statusLine()}`;

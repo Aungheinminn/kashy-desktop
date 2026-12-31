@@ -10,5 +10,5 @@ Kashy tells you when there is a new version, and installs it when you choose **U
 
 ## New in 0.3.0
 
-- **Hide your balance:** choose the eye next to **Balance** to cover the balance and the cash in and out totals, and again to show them. Kashy remembers it on this PC. The entries in the list stay visible.
+- **Hide your balance:** choose the eye next to your balance to cover it and the cash in and out totals, and again to show them. Kashy remembers it on this PC. The entries in the list stay visible.
 - **No minus on the balance:** red already says it's negative.

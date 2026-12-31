@@ -89,12 +89,12 @@ function Left() {
       </div>
       {s.update && <div className="card" style={{ marginTop: 14, flex: "none" }}><button type="button" className="row" onClick={() => askUpdate(s.update!)}><span className="g b pri">{t("update_to", s.update)}</span><Chevron /></button></div>}
       <div className="bal">
-        <div className="lbl">
-          <h1 className="s m">{label}</h1>
-          <button type="button" className="ib m" aria-label={t(hidden ? "show_amounts" : "hide_amounts")} title={t(hidden ? "show_amounts" : "hide_amounts")} onClick={() => void setSetting("amountsHidden", !hidden)}><Icon name={hidden ? "eyeOff" : "eye"} size={18} /></button>
+        <h1 className="s m">{label}</h1>
+        <div className="now">
+          {/* The color alone says it is negative, which a screen reader can't tell. */}
+          <button type="button" className={`big${hidden || !net ? "" : net > 0 ? " in" : " ex"}`} aria-label={net < 0 && !hidden ? write(net, wallet.currency, style) : undefined} disabled={hidden} onClick={() => setFull(!full)}>{cut > 0 ? <>{big.slice(0, cut)}{" "}<small>{big.slice(cut + 1)}</small></> : big}</button>
+          <button type="button" className="ib m" aria-label={t(hidden ? "show_amounts" : "hide_amounts")} title={t(hidden ? "show_amounts" : "hide_amounts")} onClick={() => void setSetting("amountsHidden", !hidden)}><Icon name={hidden ? "eyeOff" : "eye"} size={20} /></button>
         </div>
-        {/* The color alone says it is negative, which a screen reader can't tell. */}
-        <button type="button" className={`big${hidden || !net ? "" : net > 0 ? " in" : " ex"}`} aria-label={net < 0 && !hidden ? write(net, wallet.currency, style) : undefined} disabled={hidden} onClick={() => setFull(!full)}>{cut > 0 ? <>{big.slice(0, cut)}{" "}<small>{big.slice(cut + 1)}</small></> : big}</button>
         {!plain && <span className="s m">{t("wallet_balance", show(all.get(wallet.id) ?? 0))}</span>}
       </div>
       <div className="two">

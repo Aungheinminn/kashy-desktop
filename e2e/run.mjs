@@ -117,14 +117,14 @@ async function everyday() {
 
   await page.getByRole("button", { name: "Hide amounts" }).click();
   await page.getByRole("button", { name: "Show amounts" }).waitFor();
-  assert.equal(await balance(page), "••••••");
-  assert.deepEqual(await page.locator(".tot b").allInnerTexts(), ["••••••", "••••••"]);
+  assert.equal(await balance(page), "******");
+  assert.deepEqual(await page.locator(".tot b").allInnerTexts(), ["******", "******"]);
   await shot(page, "amounts-hidden");
   await quit(app);
 
   app = await launch();
   ({ page } = app);
-  assert.equal(await balance(page), "••••••", "still hidden after closing");
+  assert.equal(await balance(page), "******", "still hidden after closing");
   await page.getByRole("button", { name: "Show amounts" }).click();
   await page.getByRole("button", { name: "Hide amounts" }).waitFor();
   assert.equal(await balance(page), "187,000 MMK");
