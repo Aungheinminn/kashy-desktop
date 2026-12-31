@@ -92,7 +92,7 @@ function Left() {
         <h1 className="s m">{label}</h1>
         <div className="now">
           {/* The color alone says it is negative, which a screen reader can't tell. */}
-          <button type="button" className={`big${hidden || !net ? "" : net > 0 ? " in" : " ex"}`} aria-label={net < 0 && !hidden ? write(net, wallet.currency, style) : undefined} disabled={hidden} onClick={() => setFull(!full)}>{cut > 0 ? <>{big.slice(0, cut)}{" "}<small>{big.slice(cut + 1)}</small></> : big}</button>
+          <button type="button" className={`big${hidden ? " veiled" : !net ? "" : net > 0 ? " in" : " ex"}`} aria-label={net < 0 && !hidden ? write(net, wallet.currency, style) : undefined} disabled={hidden} onClick={() => setFull(!full)}>{cut > 0 ? <>{big.slice(0, cut)}{" "}<small>{big.slice(cut + 1)}</small></> : big}</button>
           <button type="button" className="ib m" aria-label={t(hidden ? "show_amounts" : "hide_amounts")} title={t(hidden ? "show_amounts" : "hide_amounts")} onClick={() => void setSetting("amountsHidden", !hidden)}><Icon name={hidden ? "eyeOff" : "eye"} size={20} /></button>
         </div>
         {!plain && <span className="s m">{t("wallet_balance", show(all.get(wallet.id) ?? 0))}</span>}
