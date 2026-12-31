@@ -281,6 +281,22 @@ mod tests {
         read(agent(TOKEN_TIMEOUT).get(url).call()).unwrap()
     }
 
+    /// Reads to the end of the form, which can come after the headers. Closing with some of it unread resets the connection.
+    fn read_form(stream: &mut TcpStream) -> HashMap<String, String> {
+        let mut text = String::new();
+        let mut buffer = [0u8; 4096];
+        loop {
+            let n = stream.read(&mut buffer).unwrap();
+            assert!(n > 0, "the request ended early");
+            text.push_str(std::str::from_utf8(&buffer[..n]).unwrap());
+            let Some((head, body)) = text.split_once("\r\n\r\n") else { continue };
+            let length: usize = head.to_lowercase().split("content-length: ").nth(1).unwrap().lines().next().unwrap().parse().unwrap();
+            if body.len() >= length {
+                return url::form_urlencoded::parse(body.as_bytes()).into_owned().collect();
+            }
+        }
+    }
+
     /// Answers one token request the way Google does, and keeps the form it was sent. `scope` is what was agreed to.
     fn token_server(nonce: Arc<Mutex<String>>, audience: &'static str, scope: &'static str) -> (String, Arc<Mutex<HashMap<String, String>>>) {
         let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
@@ -289,18 +305,7 @@ mod tests {
         let kept = form.clone();
         std::thread::spawn(move || {
             let (mut stream, _) = listener.accept().unwrap();
-            let mut text = String::new();
-            let mut buffer = [0u8; 4096];
-            loop {
-                let n = stream.read(&mut buffer).unwrap();
-                text.push_str(std::str::from_utf8(&buffer[..n]).unwrap());
-                let Some((head, body)) = text.split_once("\r\n\r\n") else { continue };
-                let length: usize = head.to_lowercase().split("content-length: ").nth(1).unwrap().lines().next().unwrap().parse().unwrap();
-                if body.len() >= length {
-                    *kept.lock().unwrap() = url::form_urlencoded::parse(body.as_bytes()).into_owned().collect();
-                    break;
-                }
-            }
+            *kept.lock().unwrap() = read_form(&mut stream);
             let claims = serde_json::json!({ "aud": audience, "nonce": *nonce.lock().unwrap(), "name": "Mia Tan", "email": "mia@example.com" });
             let token = format!("h.{}.s", URL_SAFE_NO_PAD.encode(claims.to_string()));
             let body = serde_json::json!({ "id_token": token, "access_token": "access", "refresh_token": "refresh", "expires_in": 3599, "scope": scope }).to_string();
@@ -400,7 +405,7 @@ mod tests {
         let url = format!("http://127.0.0.1:{}/token", listener.local_addr().unwrap().port());
         let refusal = std::thread::spawn(move || {
             let (mut stream, _) = listener.accept().unwrap();
-            let _ = stream.read(&mut [0u8; 4096]).unwrap();
+            read_form(&mut stream);
             let body = r#"{"error":"invalid_grant"}"#;
             write!(stream, "HTTP/1.1 400 Bad\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).unwrap();
         });

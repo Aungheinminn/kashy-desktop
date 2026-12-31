@@ -2,8 +2,8 @@ import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import type { Entry, EntryType } from "../api";
 import { agoName, dayName, dayOf, isLatest, monthName, monthOf, periodName, stepPeriod, timeName } from "../dates";
 import { t } from "../i18n";
-import { convert, formatEntry, formatMoney, formatTotal } from "../money";
-import { balances, canSync, closeDialog, deleteEntries, go, openDialog, ratesOf, selectWallet, shownEntries, styleOf, sync, totalCurrencyOf, useStore, walletOf } from "../store";
+import { convert, formatEntry, formatMoney, formatTotal, HIDDEN_AMOUNT } from "../money";
+import { amountsHiddenOf, balances, canSync, closeDialog, deleteEntries, go, openDialog, ratesOf, selectWallet, setSetting, shownEntries, styleOf, sync, totalCurrencyOf, useStore, walletOf } from "../store";
 import { openEntry } from "./EntrySheet";
 import { Chevron, FromNote, Icon, Segments, Sheet, useTick } from "./parts";
 import { askUpdate } from "./Update";
@@ -58,11 +58,13 @@ function Left() {
     return () => { removeEventListener("mousedown", close); removeEventListener("keydown", close); };
   }, [menu]);
 
-  const show = full ? formatMoney : formatTotal;
+  const hidden = amountsHiddenOf(s);
+  const write = full ? formatMoney : formatTotal;
+  const show = (minor: number, sign = "") => (hidden ? HIDDEN_AMOUNT : sign + write(minor, wallet.currency, style));
   const net = totalIn - totalOut;
   const plain = !s.period && s.type === "ALL" && !s.query.trim();
-  const big = show(net, wallet.currency, style);
-  const cut = wallet.currency === "MMK" ? big.lastIndexOf(" ") : -1;
+  const big = show(Math.abs(net));
+  const cut = !hidden && wallet.currency === "MMK" ? big.lastIndexOf(" ") : -1;
   const label = plain ? t("balance") : t("period_type", s.period ? periodName(s.period, "long") : t("all_time"), t(s.type === "ALL" ? "all" : s.type === "IN" ? "cash_in" : "cash_out"));
   return (
     <div className="left">
@@ -88,12 +90,16 @@ function Left() {
       {s.update && <div className="card" style={{ marginTop: 14, flex: "none" }}><button type="button" className="row" onClick={() => askUpdate(s.update!)}><span className="g b pri">{t("update_to", s.update)}</span><Chevron /></button></div>}
       <div className="bal">
         <h1 className="s m">{label}</h1>
-        <button type="button" className={`big${net > 0 ? " in" : net < 0 ? " ex" : ""}`} onClick={() => setFull(!full)}>{cut > 0 ? <>{big.slice(0, cut)}{" "}<small>{big.slice(cut + 1)}</small></> : big}</button>
-        {!plain && <span className="s m">{t("wallet_balance", show(all.get(wallet.id) ?? 0, wallet.currency, style))}</span>}
+        <div className="now">
+          {/* The color alone says it is negative, which a screen reader can't tell. */}
+          <button type="button" className={`big${hidden ? " veiled" : !net ? "" : net > 0 ? " in" : " ex"}`} aria-label={net < 0 && !hidden ? write(net, wallet.currency, style) : undefined} disabled={hidden} onClick={() => setFull(!full)}>{cut > 0 ? <>{big.slice(0, cut)}{" "}<small>{big.slice(cut + 1)}</small></> : big}</button>
+          <button type="button" className="ib m" aria-label={t(hidden ? "show_amounts" : "hide_amounts")} title={t(hidden ? "show_amounts" : "hide_amounts")} onClick={() => void setSetting("amountsHidden", !hidden)}><Icon name={hidden ? "eyeOff" : "eye"} size={20} /></button>
+        </div>
+        {!plain && <span className="s m">{t("wallet_balance", show(all.get(wallet.id) ?? 0))}</span>}
       </div>
       <div className="two">
-        <div className="tot"><span className="s m">{t("cash_in")}</span><b className="in">{totalIn ? "+" : ""}{show(totalIn, wallet.currency, style)}</b></div>
-        <div className="tot"><span className="s m">{t("cash_out")}</span><b className="ex">{totalOut ? "−" : ""}{show(totalOut, wallet.currency, style)}</b></div>
+        <div className="tot"><span className="s m">{t("cash_in")}</span><b className="in">{show(totalIn, totalIn ? "+" : "")}</b></div>
+        <div className="tot"><span className="s m">{t("cash_out")}</span><b className="ex">{show(totalOut, totalOut ? "−" : "")}</b></div>
       </div>
       <SyncLine />
     </div>

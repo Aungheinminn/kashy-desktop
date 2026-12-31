@@ -51,6 +51,8 @@ export const driveStatusOf = (s: State) => ({
   paused: s.settings.autoBackupPaused === true,
 });
 export const syncOnOf = (s: State) => s.settings.syncOn !== false;
+/** Whether the home screen's totals are covered. Stays on this PC. */
+export const amountsHiddenOf = (s: State) => s.settings.amountsHidden === true;
 export const styleOf = (s: State): AmountStyle => ({
   kyat: choice<Kyat>(s.settings.kyatLabel, ["MMK", "KS", "KYAT"]),
   grouping: choice<Grouping>(s.settings.digitGrouping, ["COMMA", "SPACE", "PERIOD"]),
